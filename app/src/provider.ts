@@ -75,13 +75,13 @@ export const localAdapter: WardrobeAdapter = {
     const season: Item["season"] =
       weather.tempC >= 26 ? "summer" : weather.tempC >= 18 ? "spring" : weather.tempC >= 10 ? "autumn" : "winter";
     const formality: Item["formality"] =
-      occasion === "вечер" ? "formal" : occasion === "офис" ? "smart" : "casual";
+      occasion.toLowerCase() === "evening" ? "formal" : occasion.toLowerCase() === "office" ? "smart" : "casual";
     const best = (pool: Category[]) =>
       items
         .filter((item) => pool.includes(item.category))
         .sort((a, b) => score(b, season, formality, weather.tempC) - score(a, season, formality, weather.tempC))[0];
     const ids: string[] = [];
-    const dress = occasion === "вечер" ? best(["dress"]) : undefined;
+    const dress = formality === "formal" ? best(["dress"]) : undefined;
     if (dress && score(dress, season, formality, weather.tempC) >= 2) {
       ids.push(dress.id);
     } else {
@@ -94,7 +94,7 @@ export const localAdapter: WardrobeAdapter = {
     if (shoes && score(shoes, season, formality, weather.tempC) >= 1) ids.push(shoes.id);
     const bag = best(["bag"]);
     if (bag) ids.push(bag.id);
-    const note = weather.tempC >= 26 ? "Жарко. Легко." : weather.tempC < 14 ? "Прохладно." : "Мягкий день.";
+    const note = weather.tempC >= 26 ? "Hot. Keep it light." : weather.tempC < 14 ? "Cool out." : "A mild day.";
     return { itemIds: ids, note };
   },
   async duplicates(item, closet) {

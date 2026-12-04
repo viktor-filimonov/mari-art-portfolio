@@ -1,13 +1,13 @@
 import * as ImagePicker from "expo-image-picker";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Podium } from "../Podium";
 import { useStore } from "../store";
 import { theme, type } from "../theme";
 import { Label, Title } from "../ui";
 
 export function AvatarCreateScreen() {
-  const { saveAvatar, setScreen, avatar } = useStore();
+  const { saveAvatar, setScreen, avatar, busy, progress } = useStore();
   const [uri, setUri] = useState<string | null>(null);
 
   const pick = async (library: boolean) => {
@@ -25,26 +25,29 @@ export function AvatarCreateScreen() {
   return (
     <View style={styles.screen}>
       <Pressable onPress={() => setScreen(avatar ? "tryon" : "closet")}>
-        <Label>Назад</Label>
+        <Label>Back</Label>
       </Pressable>
-      <Title>Аватар</Title>
-      <Text style={styles.note}>Один кадр в полный рост.</Text>
-      <Podium cutoutUri={uri ?? undefined} worn={[]} />
+      <Title>Your figure</Title>
+      <Text style={styles.note}>One full-length photo, standing, facing the camera.</Text>
+      <Podium previewUri={uri ?? undefined} worn={[]} />
       <View style={styles.actions}>
-        <Pressable onPress={() => void pick(false)}>
-          <Text style={styles.action}>Снять</Text>
-        </Pressable>
-        <Pressable onPress={() => void pick(true)}>
-          <Text style={styles.action}>Из галереи</Text>
+        {Platform.OS === "web" ? null : (
+          <Pressable onPress={() => void pick(false)} disabled={busy}>
+            <Text style={styles.action}>Camera</Text>
+          </Pressable>
+        )}
+        <Pressable onPress={() => void pick(true)} disabled={busy}>
+          <Text style={styles.action}>{Platform.OS === "web" ? "Choose a photo" : "Library"}</Text>
         </Pressable>
       </View>
+      {busy ? <Text style={styles.note}>{progress || "Working on the photo"}</Text> : null}
       <Pressable
-        style={[styles.bar, uri ? null : styles.off]}
+        style={[styles.bar, uri && !busy ? null : styles.off]}
         onPress={() => {
-          if (uri) void saveAvatar(uri);
+          if (uri && !busy) void saveAvatar(uri);
         }}
       >
-        <Text style={styles.barText}>Оставить</Text>
+        <Text style={styles.barText}>Use this photo</Text>
       </Pressable>
     </View>
   );

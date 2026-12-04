@@ -1,17 +1,16 @@
 import { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { categoryLabel, colorLabel, formatDay, todayISO } from "../copy";
+import { categoryLabel, colorLabel, formatDay, occasions, todayISO } from "../copy";
 import { useStore } from "../store";
 import { theme, type } from "../theme";
 import { Label, TextChip, Title } from "../ui";
 
-const occasions = ["Повседневный", "Офис", "Вечер"];
 
 export function OutfitScreen() {
   const { items, outfits, saveOutfit, setScreen, adapter } = useStore();
   const [picked, setPicked] = useState<string[]>([]);
   const [date, setDate] = useState(todayISO());
-  const [occasion, setOccasion] = useState("Повседневный");
+  const [occasion, setOccasion] = useState<string>(occasions[0]);
   const [hint, setHint] = useState("");
 
   const toggle = async (id: string) => {
@@ -24,7 +23,7 @@ export function OutfitScreen() {
     const dupes = await adapter.duplicates(item, items.filter((entry) => entry.id !== id && picked.includes(entry.id) === false && items.some((saved) => saved.id === entry.id)));
     const others = items.filter((entry) => entry.id !== id);
     const match = await adapter.duplicates(item, others);
-    setHint(match.length ? "Похоже на уже сохранённое" : "");
+    setHint(match.length ? "Looks like one you already have" : "");
     setPicked([...picked, id]);
     void dupes;
   };
@@ -34,11 +33,11 @@ export function OutfitScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Pressable onPress={() => setScreen("closet")}>
-        <Label>Назад</Label>
+        <Label>Back</Label>
       </Pressable>
-      <Title>Образ</Title>
+      <Title>Look</Title>
       <View style={styles.canvas}>
-        {chosen.length === 0 ? <Text style={styles.quiet}>Соберите из шкафа.</Text> : null}
+        {chosen.length === 0 ? <Text style={styles.quiet}>Pick pieces from the closet.</Text> : null}
         {chosen.map((item) => (
           <Image key={item.id} source={{ uri: item.cropUri }} style={styles.piece} resizeMode="contain" />
         ))}
@@ -70,10 +69,10 @@ export function OutfitScreen() {
           setHint("");
         }}
       >
-        <Text style={styles.barText}>Сохранить образ</Text>
+        <Text style={styles.barText}>Save look</Text>
       </Pressable>
-      <Label>Носили</Label>
-      {outfits.length === 0 ? <Text style={styles.quiet}>Пока ни одного.</Text> : null}
+      <Label>Worn</Label>
+      {outfits.length === 0 ? <Text style={styles.quiet}>None yet.</Text> : null}
       {outfits.map((outfit) => (
         <View key={outfit.id} style={styles.worn}>
           <Text style={styles.when}>

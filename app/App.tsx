@@ -1,8 +1,8 @@
-import {
-  CormorantGaramond_500Medium,
-  CormorantGaramond_600SemiBold,
-} from "@expo-google-fonts/cormorant-garamond";
-import { Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold } from "@expo-google-fonts/manrope";
+import { CormorantGaramond_500Medium } from "@expo-google-fonts/cormorant-garamond/500Medium";
+import { CormorantGaramond_600SemiBold } from "@expo-google-fonts/cormorant-garamond/600SemiBold";
+import { Manrope_400Regular } from "@expo-google-fonts/manrope/400Regular";
+import { Manrope_500Medium } from "@expo-google-fonts/manrope/500Medium";
+import { Manrope_600SemiBold } from "@expo-google-fonts/manrope/600SemiBold";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -57,14 +57,14 @@ function Shell() {
 function WordNav({ current }: { current: ScreenName }) {
   const { setScreen, avatar } = useStore();
   const items: { id: ScreenName; label: string }[] = [
-    { id: "closet", label: "Гардероб" },
-    { id: "day", label: "День" },
-    { id: avatar ? "tryon" : "avatar", label: "Аватар" },
+    { id: "closet", label: "Closet" },
+    { id: "day", label: "Today" },
+    { id: avatar ? "tryon" : "avatar", label: "Try on" },
   ];
   return (
     <View style={styles.nav}>
       {items.map((item) => {
-        const on = current === item.id || (item.label === "Гардероб" && (current === "add" || current === "outfit"));
+        const on = current === item.id || (item.id === "closet" && (current === "add" || current === "outfit"));
         return (
           <Pressable key={item.label} onPress={() => setScreen(item.id)} style={styles.navHit}>
             <Text style={[styles.navText, on ? styles.navOn : null]}>{item.label}</Text>

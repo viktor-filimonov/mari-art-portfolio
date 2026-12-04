@@ -1,0 +1,20 @@
+import type { Parsed } from "./types";
+
+/**
+ * Native stand-in. On device the same job belongs to Apple Vision / ML Kit;
+ * the browser build (vision.web.ts) runs open models through WASM instead.
+ */
+
+export type Progress = (message: string) => void;
+
+export function visionAvailable(): boolean {
+  return false;
+}
+
+export async function analyze(_uri: string, _progress?: Progress): Promise<Parsed | null> {
+  return null;
+}
+
+export async function studioPlate(_uri: string): Promise<string | null> {
+  return null;
+}

@@ -65,7 +65,7 @@ function suggest(body: Body) {
   const items = body.items ?? [];
   const temp = body.weather?.tempC ?? 22;
   const season = temp >= 26 ? "summer" : temp >= 18 ? "spring" : temp >= 10 ? "autumn" : "winter";
-  const formality = body.occasion === "вечер" ? "formal" : body.occasion === "офис" ? "smart" : "casual";
+  const formality = body.occasion?.toLowerCase() === "evening" ? "formal" : body.occasion?.toLowerCase() === "office" ? "smart" : "casual";
   const picked: string[] = [];
   const want = ["top", "bottom", "shoes", "bag"];
   for (const slot of want) {

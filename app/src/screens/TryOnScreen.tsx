@@ -18,11 +18,11 @@ import type { Item } from "../types";
 type Rail = "person" | "top" | "skirt" | "shoes" | "bag";
 
 const rails: { id: Rail; label: string }[] = [
-  { id: "person", label: "Фигура" },
-  { id: "top", label: "Верх" },
-  { id: "skirt", label: "Юбка" },
-  { id: "shoes", label: "Обувь" },
-  { id: "bag", label: "Сумка" },
+  { id: "person", label: "Figure" },
+  { id: "top", label: "Tops" },
+  { id: "skirt", label: "Bottoms and dresses" },
+  { id: "shoes", label: "Shoes" },
+  { id: "bag", label: "Bags" },
 ];
 
 function matches(item: Item, rail: Rail, query: string): boolean {
@@ -48,10 +48,18 @@ export function TryOnScreen() {
 
   const thumbs = items.filter((item) => matches(item, rail, query));
 
+  const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
+
   const drop = async (item: Item, x: number, y: number) => {
-    if (!box || !avatar) return;
-    const inside = x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
-    if (!inside) return;
+    if (!avatar) return;
+    // A tap puts the piece on (or takes it off); a drag must end on the figure.
+    const tapped = origin != null && Math.abs(x - origin.x) < 8 && Math.abs(y - origin.y) < 8;
+    const inside = box != null && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+    if (!tapped && !inside) return;
+    if (tapped && worn.some((entry) => entry.id === item.id)) {
+      setWorn((current) => current.filter((entry) => entry.id !== item.id));
+      return;
+    }
     const result = await adapter.tryOn({ avatarUri: avatar.cutoutUri, item });
     setWorn((current) => {
       const without = current.filter((entry) => {
@@ -70,7 +78,7 @@ export function TryOnScreen() {
     saveOutfit({
       itemIds: worn.map((item) => item.id),
       wornDate: todayISO(),
-      occasion: "примерка",
+      occasion: "Try-on",
       photoUri: avatar.cutoutUri,
       avatarId: avatar.id,
     });
@@ -100,7 +108,7 @@ export function TryOnScreen() {
       <TextInput
         value={query}
         onChangeText={setQuery}
-        placeholder="Поиск"
+        placeholder="Search"
         placeholderTextColor={theme.mute}
         style={styles.search}
       />
@@ -115,9 +123,10 @@ export function TryOnScreen() {
             style={styles.thumb}
             onStartShouldSetResponder={() => true}
             onMoveShouldSetResponder={() => true}
-            onResponderGrant={(event) =>
-              setDrag({ item, x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })
-            }
+            onResponderGrant={(event) => {
+              setOrigin({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
+              setDrag({ item, x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
+            }}
             onResponderMove={(event) =>
               setDrag({ item, x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })
             }
@@ -135,14 +144,14 @@ export function TryOnScreen() {
   );
 
   const look = (
-    <View style={styles.look}>
+    <View style={[styles.look, wide ? null : styles.lookNarrow]}>
       <View style={styles.lookHead}>
-        <Text style={styles.lookTitle}>Ваш образ</Text>
+        <Text style={styles.lookTitle}>Your look</Text>
         <Pressable onPress={clear}>
-          <Text style={styles.cancel}>Отмена</Text>
+          <Text style={styles.cancel}>Clear</Text>
         </Pressable>
       </View>
-      {worn.length === 0 ? <Text style={styles.empty}>Перетащите вещь.</Text> : null}
+      {worn.length === 0 ? <Text style={styles.empty}>Tap a piece, or drag it onto the figure.</Text> : null}
       {worn.map((item) => (
         <View key={item.id} style={styles.row}>
           <Image source={{ uri: item.thumbUri }} style={styles.rowThumb} resizeMode="contain" />
@@ -151,12 +160,12 @@ export function TryOnScreen() {
             <Text style={styles.rowMeta}>{colorLabel[item.colors[0]]}</Text>
           </View>
           <Pressable onPress={() => setWorn((current) => current.filter((entry) => entry.id !== item.id))}>
-            <Text style={styles.cancel}>снять</Text>
+            <Text style={styles.cancel}>remove</Text>
           </Pressable>
         </View>
       ))}
       <Pressable style={styles.save} onPress={save}>
-        <Text style={styles.saveText}>Сохранить образ</Text>
+        <Text style={styles.saveText}>Save look</Text>
       </Pressable>
     </View>
   );
@@ -164,21 +173,16 @@ export function TryOnScreen() {
   return (
     <View style={styles.screen}>
       <Pressable onPress={() => setScreen("closet")} style={styles.back} hitSlop={10}>
-        <Text style={styles.cancel}>Назад</Text>
+        <Text style={styles.cancel}>Back</Text>
       </Pressable>
       <Pressable onPress={() => setScreen("avatar")} style={styles.change}>
-        <Text style={styles.cancel}>Сменить</Text>
+        <Text style={styles.cancel}>New photo</Text>
       </Pressable>
       {wide ? (
         <View style={styles.wide}>
           {railView}
           <View style={styles.stage}>
-            <Podium
-              cutoutUri={avatar?.cutoutUri}
-              backUri={avatar?.backUri}
-              worn={worn}
-              onMeasure={setBox}
-            />
+            <Podium avatar={avatar} worn={worn} onMeasure={setBox} />
           </View>
           {thumbView}
           {look}
@@ -187,12 +191,7 @@ export function TryOnScreen() {
         <ScrollView contentContainerStyle={styles.narrow}>
           <View style={styles.narrowStage}>
             {railView}
-            <Podium
-              cutoutUri={avatar?.cutoutUri}
-              backUri={avatar?.backUri}
-              worn={worn}
-              onMeasure={setBox}
-            />
+            <Podium avatar={avatar} worn={worn} onMeasure={setBox} />
           </View>
           {thumbView}
           {look}
@@ -277,6 +276,7 @@ const styles = StyleSheet.create({
     marginTop: 28,
     marginBottom: 8,
   },
+  lookNarrow: { width: "auto", marginHorizontal: 22, marginTop: 12 },
   lookHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
   lookTitle: { fontFamily: type.serif, fontSize: 28, color: theme.ink },
   cancel: { fontFamily: type.sans, fontSize: 13, color: theme.mute },
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   rowName: { fontFamily: type.sansMed, fontSize: 14, color: theme.ink },
   rowMeta: { fontFamily: type.sans, fontSize: 12, color: theme.mute },
-  save: { marginTop: "auto", backgroundColor: theme.ink, alignItems: "center", paddingVertical: 14, borderRadius: 8 },
+  save: { marginTop: 14, backgroundColor: theme.ink, alignItems: "center", paddingVertical: 14, borderRadius: 8 },
   saveText: {
     color: "#F7F5F2",
     fontFamily: type.sansMed,

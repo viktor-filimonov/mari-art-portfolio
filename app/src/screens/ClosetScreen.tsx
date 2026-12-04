@@ -50,27 +50,27 @@ export function ClosetScreen() {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.head}>
         <View>
-          <Label>Шкаф</Label>
-          <Title>Гардероб</Title>
+          <Label>Closet</Label>
+          <Title>Wardrobe</Title>
         </View>
         <View style={styles.links}>
           <Pressable onPress={() => setScreen("add")}>
-            <Text style={styles.link}>Добавить</Text>
+            <Text style={styles.link}>Add</Text>
           </Pressable>
           <Pressable onPress={() => setScreen("outfit")}>
-            <Text style={styles.link}>Собрать</Text>
+            <Text style={styles.link}>Build a look</Text>
           </Pressable>
         </View>
       </View>
       <TextInput
         value={query}
         onChangeText={setQuery}
-        placeholder="Поиск"
+        placeholder="Search"
         placeholderTextColor={theme.mute}
         style={styles.search}
       />
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <TextChip label="Всё" active={category === "all"} onPress={() => setCategory("all")} />
+        <TextChip label="All" active={category === "all"} onPress={() => setCategory("all")} />
         {categories.map((entry) => (
           <TextChip
             key={entry}
@@ -81,13 +81,13 @@ export function ClosetScreen() {
         ))}
       </ScrollView>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <TextChip label="Цвет" active={color === "all"} onPress={() => setColor("all")} />
+        <TextChip label="Colour" active={color === "all"} onPress={() => setColor("all")} />
         {colors.map((entry) => (
           <TextChip key={entry} label={colorLabel[entry]} active={color === entry} onPress={() => setColor(entry)} />
         ))}
       </ScrollView>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <TextChip label="Сезон" active={season === "all"} onPress={() => setSeason("all")} />
+        <TextChip label="Season" active={season === "all"} onPress={() => setSeason("all")} />
         {seasons.filter((entry) => entry !== "all").map((entry) => (
           <TextChip
             key={entry}
@@ -105,7 +105,7 @@ export function ClosetScreen() {
           />
         ))}
       </ScrollView>
-      {shown.length === 0 ? <Text style={styles.empty}>Пока пусто</Text> : null}
+      {shown.length === 0 ? <Text style={styles.empty}>Nothing here yet</Text> : null}
       <View style={styles.grid}>
         {shown.map((item, index) => (
           <Tile key={item.id} item={item} featured={index === 0} width={index === 0 ? Math.min(width - 56, tile * 2 + 12) : tile} />

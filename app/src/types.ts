@@ -39,6 +39,8 @@ export type Item = Tag & {
   sourcePhotoId: string;
   beautified: boolean;
   originalCropUri: string;
+  /** Size on the wearer, as a share of their height. Set when cut from an outfit photo. */
+  fit?: { w: number; h: number };
 };
 
 export type Draft = Item & {
@@ -68,8 +70,31 @@ export type Avatar = {
   id: string;
   ownerId: string;
   cutoutUri: string;
+  /** The same cutout with the clothes toned down to a plain slip, shown under tried-on pieces. */
+  baseUri?: string;
   backUri?: string;
   createdAt: string;
+  /** Pixel size of the cutout and where each kind of piece sits on it (0..1). */
+  size?: { w: number; h: number };
+  slots?: Slots;
+};
+
+export type Box = { x: number; y: number; w: number; h: number };
+export type Slots = Partial<Record<"top" | "bottom" | "dress" | "shoes" | "bag", Box>>;
+
+export type ParsedGarment = {
+  kind: "top" | "skirt" | "pants" | "dress" | "shoes" | "bag";
+  category: Category;
+  uri: string;
+  color: ColorName;
+  fit: { w: number; h: number };
+};
+
+/** What on-device vision reads from one outfit photo. */
+export type Parsed = {
+  person: { uri: string; baseUri: string; width: number; height: number };
+  slots: Slots;
+  garments: ParsedGarment[];
 };
 
 export type Weather = {

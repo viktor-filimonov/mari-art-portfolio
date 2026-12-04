@@ -13,3 +13,8 @@ pipeline/out
 # Personal photos stay on the device. Drawn closet flats are committed.
 app/assets/avatar/*
 pipeline/fixtures/body-other.jpg
+
+# Fetched or copied by app/scripts/build-web.mjs
+app/public/models
+app/public/ort
+app/public/seed

@@ -1,42 +1,42 @@
 import type { Category, ColorName, Formality, Season } from "./types";
 
 export const categoryLabel: Record<Category, string> = {
-  top: "Верх",
-  bottom: "Низ",
-  dress: "Платье",
-  outerwear: "Пальто",
-  shoes: "Обувь",
-  bag: "Сумка",
-  accessory: "Деталь",
+  top: "Top",
+  bottom: "Bottom",
+  dress: "Dress",
+  outerwear: "Coat",
+  shoes: "Shoes",
+  bag: "Bag",
+  accessory: "Accessory",
 };
 
 export const colorLabel: Record<ColorName, string> = {
-  black: "Чёрный",
-  white: "Белый",
-  grey: "Серый",
-  navy: "Синий",
-  blue: "Голубой",
-  oxblood: "Бордо",
-  red: "Красный",
-  cream: "Сливочный",
-  beige: "Беж",
-  brown: "Коричневый",
-  green: "Зелёный",
-  pink: "Розовый",
+  black: "Black",
+  white: "White",
+  grey: "Grey",
+  navy: "Navy",
+  blue: "Blue",
+  oxblood: "Oxblood",
+  red: "Red",
+  cream: "Cream",
+  beige: "Beige",
+  brown: "Brown",
+  green: "Green",
+  pink: "Pink",
 };
 
 export const seasonLabel: Record<Season, string> = {
-  spring: "Весна",
-  summer: "Лето",
-  autumn: "Осень",
-  winter: "Зима",
-  all: "Все сезоны",
+  spring: "Spring",
+  summer: "Summer",
+  autumn: "Autumn",
+  winter: "Winter",
+  all: "All seasons",
 };
 
 export const formalityLabel: Record<Formality, string> = {
-  casual: "Повседневный",
-  smart: "Смарт",
-  formal: "Вечер",
+  casual: "Casual",
+  smart: "Smart",
+  formal: "Evening",
 };
 
 export const categories: Category[] = [
@@ -49,6 +49,8 @@ export const categories: Category[] = [
   "accessory",
 ];
 
+export const occasions = ["Everyday", "Office", "Evening"] as const;
+
 export const seasons: Season[] = ["spring", "summer", "autumn", "winter", "all"];
 export const formalities: Formality[] = ["casual", "smart", "formal"];
 
@@ -59,7 +61,7 @@ export function todayISO(): string {
 
 export function formatDay(iso: string): string {
   const [year, month, day] = iso.split("-");
-  const months = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const index = Number(month) - 1;
   if (!year || !day || index < 0) return iso;
   return `${Number(day)} ${months[index]}`;

@@ -3,10 +3,10 @@ import type { Weather } from "./types";
 const DUBAI = "latitude=25.20&longitude=55.27";
 
 function labelFor(code: number): string {
-  if (code === 0) return "ясно";
-  if (code < 4) return "мало облаков";
-  if (code < 50) return "облачно";
-  return "осадки";
+  if (code === 0) return "clear";
+  if (code < 4) return "few clouds";
+  if (code < 50) return "cloudy";
+  return "rain";
 }
 
 export async function loadWeather(): Promise<Weather> {
@@ -23,6 +23,6 @@ export async function loadWeather(): Promise<Weather> {
     if (typeof temp !== "number" || typeof code !== "number") throw new Error("shape");
     return { tempC: Math.round(temp), label: labelFor(code), live: true };
   } catch {
-    return { tempC: 28, label: "ясно", live: false };
+    return { tempC: 28, label: "clear", live: false };
   }
 }

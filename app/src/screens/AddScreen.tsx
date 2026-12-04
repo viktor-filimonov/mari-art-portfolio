@@ -1,11 +1,11 @@
 import * as ImagePicker from "expo-image-picker";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { theme, type } from "../theme";
 import { useStore } from "../store";
 import { Label, Title } from "../ui";
 
 export function AddScreen() {
-  const { ingest, busy, setScreen } = useStore();
+  const { ingest, busy, progress, setScreen } = useStore();
 
   const take = async (library: boolean) => {
     if (!library) {
@@ -32,19 +32,21 @@ export function AddScreen() {
   return (
     <View style={styles.screen}>
       <Pressable onPress={() => setScreen("closet")} hitSlop={10}>
-        <Label>Назад</Label>
+        <Label>Back</Label>
       </Pressable>
-      <Title>Новый кадр</Title>
-      <Text style={styles.note}>На светлом фоне.</Text>
+      <Title>New photo</Title>
+      <Text style={styles.note}>An outfit photo, full length. Each piece becomes its own card.</Text>
       <View style={styles.actions}>
-        <Pressable onPress={() => void take(false)} disabled={busy}>
-          <Text style={styles.action}>Снять</Text>
-        </Pressable>
+        {Platform.OS === "web" ? null : (
+          <Pressable onPress={() => void take(false)} disabled={busy}>
+            <Text style={styles.action}>Camera</Text>
+          </Pressable>
+        )}
         <Pressable onPress={() => void take(true)} disabled={busy}>
-          <Text style={styles.action}>Из галереи</Text>
+          <Text style={styles.action}>{Platform.OS === "web" ? "Choose a photo" : "Library"}</Text>
         </Pressable>
       </View>
-      {busy ? <Text style={styles.note}>Смотрим кадр</Text> : null}
+      {busy ? <Text style={styles.note}>{progress || "Looking at the photo"}</Text> : null}
       <View style={styles.rule} />
     </View>
   );

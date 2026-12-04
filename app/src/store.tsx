@@ -3,7 +3,9 @@ import { Image } from "react-native";
 import { todayISO } from "./copy";
 import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
+import { loadSeed } from "./seed";
 import type { Avatar, Draft, Item, Outfit, Photo, ScreenName, Tag } from "./types";
+import { analyze, studioPlate, visionAvailable } from "./vision";
 
 const topFile = require("../assets/closet/01-top.png") as number;
 const skirtFile = require("../assets/closet/02-skirt.png") as number;
@@ -69,6 +71,8 @@ type Store = {
   avatar: Avatar | null;
   drafts: Draft[];
   busy: boolean;
+  /** What the on-device models are doing right now, for the wait. */
+  progress: string;
   ingest: (assets: Picked[]) => Promise<void>;
   updateDraft: (id: string, patch: Partial<Draft>) => void;
   beautifyDraft: (id: string) => Promise<void>;
@@ -90,13 +94,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [avatar, setAvatar] = useState<Avatar | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
 
   const enter = (email: string) => {
-    const owner = email.trim() || "локально";
+    const owner = email.trim() || "local";
     setOwnerId(owner);
-    setItems(seedCloset(owner));
-    setAvatar(null);
-    setScreen("closet");
+    // A build may ship its own closet next to the page (./seed/seed.json);
+    // otherwise the closet opens on the drawn samples.
+    void loadSeed(owner).then((seed) => {
+      setItems(seed ? seed.items : seedCloset(owner));
+      setAvatar(seed ? seed.avatar : null);
+      setScreen("closet");
+    });
   };
 
   const ingest = async (assets: Picked[]) => {
@@ -113,6 +122,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           createdAt: new Date().toISOString(),
         };
         nextPhotos.push(photo);
+        // On-device first: split an outfit photo into its pieces.
+        const parsed = visionAvailable() ? await analyze(resized, setProgress).catch(() => null) : null;
+        if (parsed?.garments.length) {
+          for (const garment of parsed.garments) {
+            const tag: Tag = {
+              category: garment.category,
+              colors: [garment.color],
+              pattern: "solid",
+              season: garment.color === "cream" || garment.color === "white" || garment.color === "pink" ? "summer" : "all",
+              formality: garment.kind === "dress" ? "smart" : "casual",
+            };
+            const dupes = await adapter.duplicates(tag, items);
+            nextDrafts.push({
+              ...tag,
+              id: uid("draft"),
+              ownerId,
+              cropUri: garment.uri,
+              thumbUri: garment.uri,
+              originalCropUri: garment.uri,
+              sourcePhotoId: photo.id,
+              beautified: false,
+              fit: garment.fit,
+              selected: true,
+              showing: "crop",
+              notice: dupes.length ? "Looks like one you already have" : undefined,
+            });
+          }
+          continue;
+        }
         const cut = await adapter.cutout(resized);
         const tagged = await adapter.tag(cut.cropUri);
         for (const tag of tagged.items) {
@@ -130,7 +168,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             beautified: false,
             selected: true,
             showing: "crop",
-            notice: dupes.length ? "Похоже на уже сохранённое" : undefined,
+            notice: dupes.length ? "Looks like one you already have" : undefined,
           });
         }
       }
@@ -139,6 +177,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setScreen("review");
     } finally {
       setBusy(false);
+      setProgress("");
     }
   };
 
@@ -149,16 +188,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const beautifyDraft = async (id: string) => {
     const draft = drafts.find((item) => item.id === id);
     if (!draft) return;
-    const result = await adapter.beautify(draft.originalCropUri);
+    const plate = await studioPlate(draft.originalCropUri);
+    const result = plate
+      ? { uri: plate, applied: true, engine: "local-plate" }
+      : await adapter.beautify(draft.originalCropUri);
     if (!result.applied) {
-      updateDraft(id, { notice: "Оставили вырезку" });
+      updateDraft(id, { notice: "Kept the cutout" });
       return;
     }
     updateDraft(id, {
       cropUri: result.uri,
       beautified: true,
       showing: "studio",
-      notice: result.engine === "local-plate" ? "Местная студия" : undefined,
+      notice: result.engine === "local-plate" ? "Clean plate, made on this device" : undefined,
     });
   };
 
@@ -175,6 +217,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       formality: draft.formality,
       cropUri: draft.showing === "studio" ? draft.cropUri : draft.originalCropUri,
       thumbUri: draft.thumbUri,
+      fit: draft.fit,
       sourcePhotoId: draft.sourcePhotoId,
       beautified: draft.beautified && draft.showing === "studio",
       originalCropUri: draft.originalCropUri,
@@ -219,16 +262,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const saveAvatar = async (uri: string) => {
-    const resized = await resizeLongEdge(uri, 0, 0);
-    const cut = await adapter.cutout(resized);
-    const created = await adapter.createAvatar(cut.cropUri);
-    setAvatar({
-      id: uid("avatar"),
-      ownerId,
-      cutoutUri: created.cutoutUri,
-      createdAt: new Date().toISOString(),
-    });
-    setScreen("tryon");
+    setBusy(true);
+    try {
+      const resized = await resizeLongEdge(uri, 0, 0);
+      const parsed = visionAvailable() ? await analyze(resized, setProgress).catch(() => null) : null;
+      if (parsed) {
+        setAvatar({
+          id: uid("avatar"),
+          ownerId,
+          cutoutUri: parsed.person.uri,
+          baseUri: parsed.person.baseUri,
+          createdAt: new Date().toISOString(),
+          size: { w: parsed.person.width, h: parsed.person.height },
+          slots: parsed.slots,
+        });
+      } else {
+        const cut = await adapter.cutout(resized);
+        const created = await adapter.createAvatar(cut.cropUri);
+        setAvatar({
+          id: uid("avatar"),
+          ownerId,
+          cutoutUri: created.cutoutUri,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      setScreen("tryon");
+    } finally {
+      setBusy(false);
+      setProgress("");
+    }
   };
 
   const value: Store = {
@@ -242,6 +304,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     avatar,
     drafts,
     busy,
+    progress,
     ingest,
     updateDraft,
     beautifyDraft,
@@ -250,6 +313,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveAvatar,
     adapter,
   };
+
+  // Lets scripts/make-seed.mjs read the closet out of a headless browser.
+  if (process.env.EXPO_PUBLIC_EXPOSE_STORE) (globalThis as { __wardrobe?: Store }).__wardrobe = value;
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

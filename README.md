@@ -1,8 +1,59 @@
-# Гардероб
+# Wardrobe
 
-A personal closet. Photos become item cards, a review screen keeps the ones you want, and a sample avatar turns slowly on a podium so you can try pieces on.
+A personal closet. An outfit photo becomes separate item cards, a review screen keeps the ones you want, and your own cut-out figure stands on a podium so you can try pieces on.
 
 The old portfolio site is gone. This repository is the app.
+
+## App
+
+Expo (React Native), English UI. Without `EXPO_PUBLIC_SUPABASE_URL` everything runs locally: no Supabase and no model keys.
+
+```sh
+cd app
+npm install
+npx expo start          # native
+npm run build           # web: static site in app/dist
+npx serve dist
+```
+
+`npm run build` (`scripts/build-web.mjs`) copies the WASM runtime into `public/ort`, downloads the two models into `public/models` once (about 55 MB, git-ignored), runs the Expo web export, and makes every path relative so `dist` opens from any folder or static host. Set `MODEL_SUFFIX=.wasm` for hosts that only serve known file types.
+
+Sign in with any email, or leave it blank. The closet opens with drawn sample pieces, unless the build ships its own closet (below).
+
+## On-device vision (web)
+
+`src/vision.web.ts` runs two open models in the browser through onnxruntime-web (WASM, one thread). Photos never leave the page.
+
+| Job | Model | Size | Licence |
+| --- | --- | --- | --- |
+| Split an outfit into pieces | SegFormer-B2 clothes (`Xenova/segformer_b2_clothes`, 8-bit) | 29 MB | MIT |
+| Cut the person out | MODNet (`Xenova/modnet`) | 26 MB | Apache-2.0 |
+
+One photo, about ten seconds on a laptop:
+
+1. The parser reads the whole frame and finds the person.
+2. It reads again on a square crop around them; the two readings are averaged (either framing alone mistakes some skirts for dresses).
+3. MODNet gives a soft matte of the person. A bag keeps the parser's outline, because the matte drops held objects.
+4. Each piece (top, skirt or trousers, dress, shoes, bag) is cut with its class mask times the matte, and gets a colour name from its own pixels.
+5. For the figure, the same pass records where each kind of piece sits on the body, and makes a second cutout with the clothes toned down to a plain slip. Try-on lays a piece over that slip at its true size against the body.
+
+What this is and is not: pieces are real pixels, so nothing is invented, but they keep their creases and whatever covered them (hair, an arm, a bag strap). Try-on is a collage, not a re-draped garment. Clean catalogue shots and real try-on need generative models on a GPU (see `supabase/functions/wardrobe`).
+
+Models compared on real outfit photos before choosing: MODNet (26 MB, 0.2 s), MODNet 8-bit (broken mattes), ormbg (44 MB, keeps railings), ISNet (44 MB, halos at the feet), BiRefNet-lite (224 MB, the cleanest, too heavy for a phone browser).
+
+On native builds `src/vision.ts` is a stand-in; that job belongs to Apple Vision or ML Kit.
+
+### Shipping your own closet
+
+Personal photos are not in this repository. To open a private web build on your own pieces:
+
+```sh
+EXPO_PUBLIC_EXPOSE_STORE=1 npm run build && npx serve dist -l 8765 &
+node scripts/make-seed.mjs --avatar me.jpg look1.jpg look2.jpg   # needs Playwright
+npm run build
+```
+
+`make-seed.mjs` drives the built app in a headless browser and writes the cutouts to `public/seed` (git-ignored); the app reads `./seed/seed.json` on entry.
 
 ## Pipeline spike
 
@@ -19,25 +70,7 @@ Optional studio step (still does not call a paid API; originals stay for revert)
 python3 pipeline/run.py pipeline/fixtures --beautify
 ```
 
-Flow: long edge to about 1280, local luminance cutout, one structured tag call, a second call only when the crop disagrees. Beautify is off unless you pass `--beautify`. Apple Vision and ML Kit are not available on Linux; the script uses the local fallback and does not call fal SAM 3. Counts are written to `pipeline/RESULTS.md`.
-
-Fixtures are simple drawn flats. Personal photos are not in this repository.
-
-## App
-
-Expo, Russian UI. Without `EXPO_PUBLIC_SUPABASE_URL` the app uses the same adapter interface locally: no Supabase and no model keys.
-
-```sh
-cd app
-npm install
-npx expo start
-```
-
-Web: `npx expo start --web`.
-
-Sign in with any email, or leave it blank. The closet opens with drawn sample pieces. **Аватар** asks for one full-body photo from the camera or gallery. That photo stays on the device and is not committed. Once it is kept, the figure turns on a low round pedestal: a local illusion (one full rotation, linear, no bounce), not a 3D model. Drop a closet item onto the figure to try it on. **Сохранить образ** keeps that set.
-
-Camera, gallery multi-pick, review (uncheck, category, «Сделать красиво» with before / after and revert), closet search and filters, outfit canvas, wear dates, and a daily suggestion (Open-Meteo, or a local weather stub) are in the same app.
+Flow: long edge to about 1280, local luminance cutout, one structured tag call, a second call only when the crop disagrees. Counts are written to `pipeline/RESULTS.md`. Fixtures are simple drawn flats.
 
 ## Supabase
 

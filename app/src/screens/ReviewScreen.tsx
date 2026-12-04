@@ -13,14 +13,14 @@ export function ReviewScreen() {
   if (!draft) {
     return (
       <View style={styles.empty}>
-        <Text style={styles.meta}>Пустой кадр</Text>
+        <Text style={styles.meta}>Nothing found in this photo</Text>
       </View>
     );
   }
   const plate = draft.showing === "studio" ? "#F7F4EF" : "#E4DDD2";
   return (
     <View style={styles.screen}>
-      <Label>Проверка</Label>
+      <Label>Review</Label>
       <View style={[styles.frame, { backgroundColor: plate }, draft.selected ? null : styles.dim]}>
         <Image
           source={{ uri: draft.showing === "studio" ? draft.cropUri : draft.originalCropUri }}
@@ -33,11 +33,11 @@ export function ReviewScreen() {
           <Text style={styles.category}>{categoryLabel[draft.category]}</Text>
         </Pressable>
         <Pressable onPress={() => updateDraft(draft.id, { selected: !draft.selected })}>
-          <Text style={styles.link}>{draft.selected ? "Убрать" : "Вернуть"}</Text>
+          <Text style={styles.link}>{draft.selected ? "Remove" : "Keep"}</Text>
         </Pressable>
       </View>
       {editing ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.editRow}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.editRow}>
           {categories.map((category) => (
             <Pressable key={category} onPress={() => updateDraft(draft.id, { category })}>
               <Text style={[styles.link, category === draft.category ? styles.on : null]}>
@@ -50,37 +50,37 @@ export function ReviewScreen() {
       {draft.notice ? <Text style={styles.notice}>{draft.notice}</Text> : null}
       <View style={styles.metaRow}>
         <Pressable onPress={() => void beautifyDraft(draft.id)}>
-          <Text style={styles.link}>Сделать красиво</Text>
+          <Text style={styles.link}>Studio shot</Text>
         </Pressable>
         {draft.beautified ? (
           <>
             <Pressable onPress={() => updateDraft(draft.id, { showing: "crop" })}>
-              <Text style={styles.link}>Было</Text>
+              <Text style={styles.link}>Before</Text>
             </Pressable>
             <Pressable onPress={() => updateDraft(draft.id, { showing: "studio" })}>
-              <Text style={styles.link}>Стало</Text>
+              <Text style={styles.link}>After</Text>
             </Pressable>
             <Pressable
               onPress={() => updateDraft(draft.id, { showing: "crop", beautified: false, notice: undefined })}
             >
-              <Text style={styles.link}>Как было</Text>
+              <Text style={styles.link}>Revert</Text>
             </Pressable>
           </>
         ) : null}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.strip}>
         {drafts.map((item, itemIndex) => (
           <Pressable key={item.id} onPress={() => setIndex(itemIndex)}>
             <Image
               source={{ uri: item.thumbUri }}
               style={[styles.thumb, itemIndex === index ? styles.thumbOn : null, item.selected ? null : styles.dim]}
-              resizeMode="cover"
+              resizeMode="contain"
             />
           </Pressable>
         ))}
       </ScrollView>
       <Pressable onPress={confirmReview} style={styles.bar}>
-        <Text style={styles.barText}>Оставить</Text>
+        <Text style={styles.barText}>Save to closet</Text>
       </Pressable>
     </View>
   );
@@ -127,6 +127,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: theme.oxblood,
   },
+  fixed: { flexGrow: 0, flexShrink: 0 },
   editRow: { paddingHorizontal: 24, gap: 14, paddingTop: 8 },
   strip: { paddingHorizontal: 20, gap: 8, paddingVertical: 14 },
   thumb: {

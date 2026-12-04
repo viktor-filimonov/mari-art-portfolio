@@ -1,18 +1,17 @@
 import { useEffect, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import { categoryLabel } from "../copy";
+import { categoryLabel, occasions } from "../copy";
 import { useStore } from "../store";
 import { theme, type } from "../theme";
 import type { Weather } from "../types";
 import { loadWeather } from "../weather";
 import { Label, TextChip, Title } from "../ui";
 
-const occasions = ["Повседневный", "Офис", "Вечер"];
 
 export function DayScreen() {
   const { items, adapter } = useStore();
-  const [occasion, setOccasion] = useState("Повседневный");
-  const [weather, setWeather] = useState<Weather>({ tempC: 28, label: "ясно", live: false });
+  const [occasion, setOccasion] = useState<string>(occasions[0]);
+  const [weather, setWeather] = useState<Weather>({ tempC: 28, label: "clear", live: false });
   const [ids, setIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
 
@@ -31,8 +30,8 @@ export function DayScreen() {
 
   return (
     <View style={styles.screen}>
-      <Label>День</Label>
-      <Title>На сегодня</Title>
+      <Label>Today</Label>
+      <Title>For today</Title>
       <Text style={styles.weather}>
         {weather.tempC}° · {weather.label}
       </Text>
@@ -41,7 +40,7 @@ export function DayScreen() {
           <TextChip key={entry} label={entry} active={occasion === entry} onPress={() => setOccasion(entry)} />
         ))}
       </View>
-      {chosen.length === 0 ? <Text style={styles.note}>Не из чего собрать</Text> : null}
+      {chosen.length === 0 ? <Text style={styles.note}>Nothing to build from</Text> : null}
       <View style={styles.stack}>
         {chosen.map((item) => (
           <View key={item.id} style={styles.card}>

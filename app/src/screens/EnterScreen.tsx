@@ -9,20 +9,20 @@ export function EnterScreen() {
   const [email, setEmail] = useState("");
   return (
     <View style={styles.screen}>
-      <Label>Гардероб</Label>
-      <Title>Личный.</Title>
-      <Text style={styles.line}>Один шкаф. Без витрины.</Text>
+      <Label>Wardrobe</Label>
+      <Title>Yours.</Title>
+      <Text style={styles.line}>One closet. No shop window.</Text>
       <TextInput
         value={email}
         onChangeText={setEmail}
-        placeholder="Почта"
+        placeholder="Email"
         placeholderTextColor={theme.mute}
         autoCapitalize="none"
         keyboardType="email-address"
         style={styles.input}
       />
       <Pressable onPress={() => enter(email)} style={styles.bar} accessibilityRole="button">
-        <Text style={styles.barText}>Войти</Text>
+        <Text style={styles.barText}>Enter</Text>
       </Pressable>
     </View>
   );
