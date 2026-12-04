@@ -45,6 +45,18 @@ Models compared on real outfit photos before choosing: MODNet (26 MB, 0.2 s), MO
 
 On native builds `src/vision.ts` is a stand-in; that job belongs to Apple Vision or ML Kit.
 
+### Cutout server (Hugging Face Space)
+
+BiRefNet-lite cuts the person out far more cleanly than MODNet but cannot run in the browser, so it runs on a server: `space/server.py` (Starlette) serves the web build and `POST /api/matte` (image in, greyscale PNG matte out, about 10 s a photo on a free CPU). A build made with `EXPO_PUBLIC_CUTOUT_URL=./api/matte` sends the person crop there and falls back to MODNet in the browser if the server fails. The clothes parser still runs in the browser.
+
+```sh
+HF_TOKEN=... python3 space/deploy.py        # builds the app, pushes a private Space <you>/wardrobe
+```
+
+The Dockerfile downloads the models and the WASM runtime at build time, so the Space repository holds only the server and the static app. Docker Spaces need a Hugging Face PRO account. The Space stays private while it ships the seed.
+
+The server sharpens the figure on the podium. It barely changes the item cards: their shape comes from the clothes parser, and creases and covered parts stay until a generative step redraws them.
+
 ### Shipping your own closet
 
 Personal photos are not in this repository. To open a private web build on your own pieces:
