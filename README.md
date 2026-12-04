@@ -21,7 +21,7 @@ python3 pipeline/run.py pipeline/fixtures --beautify
 
 Flow: long edge to about 1280, local luminance cutout, one structured tag call, a second call only when the crop disagrees. Beautify is off unless you pass `--beautify`. Apple Vision and ML Kit are not available on Linux; the script uses the local fallback and does not call fal SAM 3. Counts are written to `pipeline/RESULTS.md`.
 
-Fixtures are simple flats plus `pipeline/fixtures/body-other.jpg`, a different person used only as a cutout example. She is not the avatar.
+Fixtures are simple drawn flats. Personal photos are not in this repository.
 
 ## App
 
@@ -35,7 +35,7 @@ npx expo start
 
 Web: `npx expo start --web`.
 
-Sign in with any email, or leave it blank. The closet opens with sample pieces. **Аватар** shows the sample figure: a local cutout of one frontal full-body photo, turning on a low round pedestal. The turn is a local illusion (one full rotation, linear, no bounce), not a generated face and not a 3D model. Drop a closet item onto her to try it on. **Сохранить образ** keeps that set.
+Sign in with any email, or leave it blank. The closet opens with drawn sample pieces. **Аватар** asks for one full-body photo from the camera or gallery. That photo stays on the device and is not committed. Once it is kept, the figure turns on a low round pedestal: a local illusion (one full rotation, linear, no bounce), not a 3D model. Drop a closet item onto the figure to try it on. **Сохранить образ** keeps that set.
 
 Camera, gallery multi-pick, review (uncheck, category, «Сделать красиво» with before / after and revert), closet search and filters, outfit canvas, wear dates, and a daily suggestion (Open-Meteo, or a local weather stub) are in the same app.
 

@@ -9,3 +9,7 @@ dist
 __pycache__
 *.pyc
 pipeline/out
+
+# Personal photos stay on the device. Drawn closet flats are committed.
+app/assets/avatar/*
+pipeline/fixtures/body-other.jpg

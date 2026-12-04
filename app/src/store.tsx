@@ -5,8 +5,6 @@ import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
 import type { Avatar, Draft, Item, Outfit, Photo, ScreenName, Tag } from "./types";
 
-const sampleFront = require("../assets/avatar/sample.png") as number;
-const sampleBack = require("../assets/avatar/sample-back.png") as number;
 const topFile = require("../assets/closet/01-top.png") as number;
 const skirtFile = require("../assets/closet/02-skirt.png") as number;
 const dressFile = require("../assets/closet/03-dress.png") as number;
@@ -97,13 +95,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const owner = email.trim() || "локально";
     setOwnerId(owner);
     setItems(seedCloset(owner));
-    setAvatar({
-      id: "avatar-sample",
-      ownerId: owner,
-      cutoutUri: uriOf(sampleFront),
-      backUri: uriOf(sampleBack),
-      createdAt: new Date().toISOString(),
-    });
+    setAvatar(null);
     setScreen("closet");
   };
 

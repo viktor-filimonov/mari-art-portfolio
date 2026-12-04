@@ -435,9 +435,7 @@ def main() -> int:
     summary = [
         "# Pipeline spike",
         "",
-        "Synthetic clothing flats, plus one extra full-body photo of a different person (`body-other.jpg`) used only as a cutout fixture. She is not the sample avatar.",
-        "",
-        "The sample avatar in the app is a local cutout of the frontal photo (avatar-1): long dark auburn hair, fair warm skin, slip dress, both feet and hands in frame. No generative face. A second photo of the same person walking, in sunglasses, was used only to check that the figure stays full-length and slim. That walking frame is not shown and is not a rotation angle.",
+        "Synthetic clothing flats only. Personal photos are not in this repository.",
         "",
         f"Photos: {len(photos)}",
         f"Items found: {items_found}",

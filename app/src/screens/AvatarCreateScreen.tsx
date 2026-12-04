@@ -7,7 +7,7 @@ import { theme, type } from "../theme";
 import { Label, Title } from "../ui";
 
 export function AvatarCreateScreen() {
-  const { saveAvatar, setScreen } = useStore();
+  const { saveAvatar, setScreen, avatar } = useStore();
   const [uri, setUri] = useState<string | null>(null);
 
   const pick = async (library: boolean) => {
@@ -24,7 +24,7 @@ export function AvatarCreateScreen() {
 
   return (
     <View style={styles.screen}>
-      <Pressable onPress={() => setScreen("tryon")}>
+      <Pressable onPress={() => setScreen(avatar ? "tryon" : "closet")}>
         <Label>Назад</Label>
       </Pressable>
       <Title>Аватар</Title>
