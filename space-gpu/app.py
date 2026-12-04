@@ -127,9 +127,10 @@ def edit(images: list[Image.Image], prompt: str, width: int, height: int, seed, 
 def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
     return edit(
         [shot],
-        f"Redraw this {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details, "
-        "and the true look of its fabric: knit, cotton and wool stay matte, with no glossy highlights. "
-        "The garment alone, centred, on a plain white background, no person, no text.",
+        f"Redraw only the {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details, "
+        "and the true look of its fabric: knit, cotton and wool stay matte with no highlights; satin and silk are smooth, "
+        "with few soft folds and only a gentle sheen, never crumpled or foil-like. "
+        f"The {garment} alone, centred, on a plain white background: no other clothes, shoes or bags, no person, no text.",
         shot.width,
         shot.height,
         seed,
@@ -156,20 +157,17 @@ def tryoff(image: Image.Image, garment: str, seed: int = 0, style: str = "photo"
             guidance_scale=5.0,
             generator=generator(seed),
         ).images[0]
-    pipe.set_adapters(["lightning", "extract"], adapter_weights=[1.0, 1.0])
-    shot = pipe(
-        image=[fit(image)],
-        prompt=(
-            f"Extract the clothing and create a flat mockup. Show only the {garment}, "
-            "complete and unfolded, centred on a plain white background, studio product photo."
-        ),
-        negative_prompt=NEGATIVE,
-        width=896,
-        height=1152,
-        num_inference_steps=8,
-        true_cfg_scale=1.0,
-        generator=generator(seed),
-    ).images[0]
+    # The Extract-Outfit LoRA lifts the whole outfit, whatever the prompt names, so a single piece is
+    # taken with the plain edit and a prompt that leaves everything else out.
+    shot = edit(
+        [fit(image)],
+        f"Take only the {garment} that the person in this photo is wearing and show it on its own as a studio "
+        f"product photo: the {garment} alone, complete, front view, neatly laid out and centred on a plain white "
+        "background. Leave out the person and every other item: no other clothes, no shoes, no bag, no jewellery.",
+        896,
+        1152,
+        seed,
+    )
     return illustrate_piece(shot, garment, seed) if style == "illustrated" else shot
 
 
