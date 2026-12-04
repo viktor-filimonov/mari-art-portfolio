@@ -65,7 +65,10 @@ Everything is drawn in one look (the `STYLE` prompt in `space-gpu/app.py`: a fas
 
 - `POST /api/avatar` (the person's cutout in): the person redrawn as the app's figure, same pose and framing, in a plain cream tank top and shorts so pieces can go on top; same pixel size as the cutout, so the collage slots still fit. Runs when a figure is made, and from "Draw my figure" on Try on for an existing one. "Drawn figure" / "Photo figure" switches between the two.
 - `POST /api/studio?kind=&color=&style=&seed=` (outfit photo in): that garment taken off the person and drawn alone, then cut out with BiRefNet. Runs on every scanned piece as soon as Review opens; "Cutout" / "Drawn" / "Draw again" on Review.
-- `POST /api/tryon` (JSON with data URLs: person, top, bottom or a dress alone, style): the figure redrawn wearing them. Used by "Draw me in this look" on Try on, next to the collage.
+- `POST /api/tryon` (JSON: person and up to three pieces as data URLs, a top or dress first, plus style): the figure redrawn wearing them. With the drawn figure, Try on has no collage: the figure is redrawn a moment after each change, and each look is kept.
+- `POST /api/turnaround` (the figure in): eight views all round as one strip, front first, drawn with fal's camera LoRA for Qwen-Image-Edit-2511 (Apache-2.0). The app clears the white around them and shows a turntable that turns on its own and by a sideways drag. Runs for the drawn figure and for every drawn look.
+
+A private build can ship a drawn closet: `seed.json` takes `drawnFile` per piece and `drawnFile`, `turnFile` and `turnFrames` for the figure. With the variable `REDRAW_SEED=1` and `seed-src/jobs.json` in the Space, the server draws them from the source photos and prints them to its log.
 
 The wardrobe Space needs a read token as its `HF_TOKEN` secret to call the private GPU Space (the calls then count against the owner's ZeroGPU quota). `python3 space/deploy.py --gpu` pushes both. Setting the variable `SELFTEST=1` on the wardrobe Space makes it run both steps on the shipped closet at startup and print small previews in its log (figure, drawn pieces, the drawn figure dressed, and the photographic versions).
 
