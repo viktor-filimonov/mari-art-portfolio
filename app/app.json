@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Гардероб",
+    "slug": "ai-wardrobe",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "scheme": "aiwardrobe",
+    "platforms": ["ios", "android", "web"],
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Гардероб берёт фото, чтобы собрать карточки вещей.",
+          "cameraPermission": "Гардероб снимает вещи и аватар."
+        }
+      ],
+      "expo-font"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.aiwardrobe"
+    },
+    "android": {
+      "package": "app.aiwardrobe"
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
