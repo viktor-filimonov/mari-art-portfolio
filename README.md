@@ -57,6 +57,15 @@ The Dockerfile downloads the models and the WASM runtime at build time, so the S
 
 The server sharpens the figure on the podium. It barely changes the item cards: their shape comes from the clothes parser, and creases and covered parts stay until a generative step redraws them.
 
+### Studio shots and drawn try-on (GPU Space)
+
+`space-gpu/` is a Gradio Space on ZeroGPU (included with Hugging Face PRO): FLUX.2-klein-base-9B with fal.ai's virtual try-off and try-on LoRAs. The wardrobe server calls it with `gradio_client`:
+
+- `POST /api/studio?kind=&color=` (outfit photo in): the garment redrawn as a studio shot on an invisible mannequin, then cut out with BiRefNet. Used by "Make a studio shot" on Review.
+- `POST /api/tryon` (JSON with data URLs: person, top, bottom or a dress alone): the figure redrawn wearing them. Used by "Draw me in this look" on Try on, next to the collage.
+
+Setup, once: accept the base model's licence on its Hub page (FLUX non-commercial), then add a read token as the `HF_TOKEN` secret to both Spaces. `python3 space/deploy.py --gpu` pushes both. Setting the variable `SELFTEST=1` on the wardrobe Space makes it run both steps on the shipped closet at startup and print small previews in its log.
+
 ### Shipping your own closet
 
 Personal photos are not in this repository. To open a private web build on your own pieces:
