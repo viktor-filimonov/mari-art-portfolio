@@ -41,6 +41,10 @@ export type Item = Tag & {
   originalCropUri: string;
   /** Size on the wearer, as a share of their height. Set when cut from an outfit photo. */
   fit?: { w: number; h: number };
+  /** What the clothes parser called it; names the piece for the studio step. */
+  kind?: "top" | "skirt" | "pants" | "dress" | "shoes" | "bag";
+  /** The outfit photo it was cut from, while it is still in memory. */
+  sourceUri?: string;
 };
 
 export type Draft = Item & {

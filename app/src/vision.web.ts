@@ -678,6 +678,45 @@ export async function analyze(uri: string, progress?: Progress): Promise<Parsed 
   };
 }
 
+/**
+ * One garment redrawn as a studio shot, as if on an invisible mannequin: the
+ * server sends the outfit photo to the GPU Space (FLUX.2-klein with a try-off
+ * LoRA) and cuts the result from its white background. Null when there is no
+ * server or it fails.
+ */
+export async function studioShot(photoUri: string, kind: string, color: string): Promise<string | null> {
+  if (!CUTOUT_URL) return null;
+  try {
+    const image = await loadImage(photoUri);
+    const k = Math.min(1, SERVER_MAX / Math.max(image.naturalWidth, image.naturalHeight));
+    const [canvas, ctx] = canvasOf(image.naturalWidth * k, image.naturalHeight * k);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const body = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    if (!body) return null;
+    const url = new URL(base(CUTOUT_URL.replace(/matte$/, "studio")));
+    url.searchParams.set("kind", kind);
+    url.searchParams.set("color", color);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 240_000);
+    const response = await fetch(url.href, {
+      method: "POST",
+      body,
+      headers: { "Content-Type": "image/jpeg" },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("read"));
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** A clean card: the cutout centred on a light plate with a soft floor shadow. */
 export async function studioPlate(uri: string): Promise<string | null> {
   if (!visionAvailable()) return null;

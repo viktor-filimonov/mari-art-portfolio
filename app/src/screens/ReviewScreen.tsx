@@ -3,10 +3,10 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { categories, categoryLabel, colorLabel } from "../copy";
 import { useStore } from "../store";
 import { radius, theme, type } from "../theme";
-import { Chip, IconButton, PrimaryButton, Thumb, TopBar } from "../ui";
+import { Chip, IconButton, PrimaryButton, Thumb, TopBar, Working } from "../ui";
 
 export function ReviewScreen() {
-  const { drafts, updateDraft, beautifyDraft, confirmReview, discardReview } = useStore();
+  const { drafts, updateDraft, beautifyDraft, confirmReview, discardReview, busy, progress } = useStore();
   const [index, setIndex] = useState(0);
   const draft = drafts[index] ?? drafts[0];
   if (!draft) {
@@ -25,7 +25,7 @@ export function ReviewScreen() {
         onBack={discardReview}
         right={<Text style={styles.meta}>{`${kept} of ${drafts.length} kept`}</Text>}
       />
-      <View style={[styles.frame, draft.showing === "studio" ? styles.frameStudio : null]}>
+      <View style={styles.frame}>
         <Image
           source={{ uri: draft.showing === "studio" ? draft.cropUri : draft.originalCropUri }}
           style={[styles.image, draft.selected ? null : styles.dim]}
@@ -66,9 +66,10 @@ export function ReviewScreen() {
             />
           </>
         ) : (
-          <Chip label="Make a studio shot" onPress={() => void beautifyDraft(draft.id)} />
+          <Chip label="Make a studio shot" onPress={() => (busy ? undefined : void beautifyDraft(draft.id))} />
         )}
       </ScrollView>
+      {busy ? <Working label={progress || "Working"} /> : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.row}>
         {drafts.map((item, itemIndex) => (
           <Pressable key={item.id} onPress={() => setIndex(itemIndex)} style={item.selected ? null : styles.dim}>
@@ -79,7 +80,7 @@ export function ReviewScreen() {
       <PrimaryButton
         label={kept === 1 ? "Save 1 piece to closet" : `Save ${kept} pieces to closet`}
         onPress={confirmReview}
-        disabled={kept === 0}
+        disabled={kept === 0 || busy}
       />
     </View>
   );
@@ -104,7 +105,6 @@ const styles = StyleSheet.create({
     backgroundColor: theme.tile,
     padding: 22,
   },
-  frameStudio: { backgroundColor: "#F7F4EF", padding: 0, overflow: "hidden" },
   image: { flex: 1 },
   keep: { position: "absolute", top: 14, right: 14 },
   dim: { opacity: 0.35 },

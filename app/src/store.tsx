@@ -5,7 +5,7 @@ import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
 import { loadSeed } from "./seed";
 import type { Avatar, Draft, Item, Outfit, Photo, ScreenName, Tag } from "./types";
-import { analyze, studioPlate, visionAvailable } from "./vision";
+import { analyze, studioPlate, studioShot, visionAvailable } from "./vision";
 
 const topFile = require("../assets/closet/01-top.png") as number;
 const skirtFile = require("../assets/closet/02-skirt.png") as number;
@@ -156,6 +156,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               sourcePhotoId: photo.id,
               beautified: false,
               fit: garment.fit,
+              kind: garment.kind,
+              sourceUri: resized,
               selected: true,
               showing: "crop",
               notice: dupes.length ? "Looks like one you already have" : undefined,
@@ -200,10 +202,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const beautifyDraft = async (id: string) => {
     const draft = drafts.find((item) => item.id === id);
     if (!draft) return;
-    const plate = await studioPlate(draft.originalCropUri);
-    const result = plate
-      ? { uri: plate, applied: true, engine: "local-plate" }
-      : await adapter.beautify(draft.originalCropUri);
+    let shot: string | null = null;
+    if (draft.sourceUri && draft.kind) {
+      setBusy(true);
+      setProgress("Drawing a studio shot, about half a minute");
+      try {
+        shot = await studioShot(draft.sourceUri, draft.kind, draft.colors[0]);
+      } finally {
+        setBusy(false);
+        setProgress("");
+      }
+    }
+    const plate = shot ? null : await studioPlate(draft.originalCropUri);
+    const result = shot
+      ? { uri: shot, applied: true, engine: "studio" }
+      : plate
+        ? { uri: plate, applied: true, engine: "local-plate" }
+        : await adapter.beautify(draft.originalCropUri);
     if (!result.applied) {
       updateDraft(id, { notice: "Kept the cutout" });
       return;
@@ -228,8 +243,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       season: draft.season,
       formality: draft.formality,
       cropUri: draft.showing === "studio" ? draft.cropUri : draft.originalCropUri,
-      thumbUri: draft.thumbUri,
+      thumbUri: draft.showing === "studio" ? draft.cropUri : draft.thumbUri,
       fit: draft.fit,
+      kind: draft.kind,
       sourcePhotoId: draft.sourcePhotoId,
       beautified: draft.beautified && draft.showing === "studio",
       originalCropUri: draft.originalCropUri,
