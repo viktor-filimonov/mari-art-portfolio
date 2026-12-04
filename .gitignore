@@ -1,3 +1,15 @@
 .vercel
 .DS_Store
 node_modules
+.expo
+dist
+.env
+.env.*
+!.env.example
+__pycache__
+*.pyc
+pipeline/out
+
+# Personal photos stay on the device. Drawn closet flats are committed.
+app/assets/avatar/*
+pipeline/fixtures/body-other.jpg
