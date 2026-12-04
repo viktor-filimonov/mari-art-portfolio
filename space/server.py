@@ -163,7 +163,7 @@ def style_of(value: str | None) -> str:
 
 
 def figure(person: Image.Image) -> Image.Image:
-    """The person redrawn as the app's figure, at the photo's own size so the app's slots still fit."""
+    """The person redrawn as the app's figure, in the photo's proportions so the app's slots still fit."""
     from gradio_client import handle_file
 
     size = person.size
@@ -172,32 +172,31 @@ def figure(person: Image.Image) -> Image.Image:
     with tempfile.NamedTemporaryFile(suffix=".jpg") as source:
         picture.save(source.name, "JPEG", quality=92)
         result = gpu_client().predict(handle_file(source.name), 0, api_name="/avatar")
-    drawn = Image.open(result_path(result)).convert("RGB").resize(size, Image.LANCZOS)
+    drawn = Image.open(result_path(result)).convert("RGB")
+    # Drawn at full size (small cutouts are scaled up), then set back to the cutout's exact proportions.
+    drawn = drawn.resize((max(1, round(drawn.height * size[0] / size[1])), drawn.height), Image.LANCZOS)
     return cut_out(drawn, trim=False)
 
 
-def tryon(
-    person: Image.Image,
-    top: Image.Image,
-    bottom: Image.Image | None,
-    top_name: str,
-    bottom_name: str,
-    style: str = "illustrated",
-) -> Image.Image:
+def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str = "illustrated") -> Image.Image:
+    """The person redrawn wearing up to three pieces, a top or dress first."""
     from gradio_client import handle_file
 
+    pieces = pieces[:3]
     with tempfile.TemporaryDirectory() as folder:
-        paths = []
-        for name, image in (("person", person), ("top", top), ("bottom", bottom)):
-            if image is None:
-                paths.append(None)
-                continue
+
+        def sent(name: str, image: Image.Image):
             path = os.path.join(folder, f"{name}.jpg")
             picture = on_white(image)
             picture.thumbnail((1024, 1024))
             picture.save(path, "JPEG", quality=92)
-            paths.append(handle_file(path))
-        result = gpu_client().predict(*paths, top_name, bottom_name, 0, style, api_name="/tryon")
+            return handle_file(path)
+
+        images = [sent(f"piece{at}", image) for at, (image, _) in enumerate(pieces)]
+        names = [name for _, name in pieces]
+        images += [None] * (3 - len(images))
+        names += [""] * (3 - len(names))
+        result = gpu_client().predict(sent("person", person), *images, *names, 0, style, api_name="/tryon")
     return cut_out(Image.open(result_path(result)))
 
 
@@ -215,27 +214,25 @@ def plain(text: str | None, limit: int = 60) -> str:
 
 
 async def tryon_route(request: Request) -> Response:
+    """JSON {person, pieces: [{image, name}], style}; the older {top, bottom, top_name, bottom_name} works too."""
     body = await request.body()
-    if not body or len(body) > 3 * MAX_BYTES:
-        return JSONResponse({"error": "send JSON with person and top images"}, status_code=400)
+    if not body or len(body) > 4 * MAX_BYTES:
+        return JSONResponse({"error": "send JSON with a person and pieces"}, status_code=400)
     try:
         data = json.loads(body)
-        person, top, bottom = (from_data_url(data.get(key)) for key in ("person", "top", "bottom"))
+        person = from_data_url(data.get("person"))
+        listed = data.get("pieces") or [
+            {"image": data.get("top"), "name": data.get("top_name")},
+            {"image": data.get("bottom"), "name": data.get("bottom_name")},
+        ]
+        pieces = [(from_data_url(entry.get("image")), plain(entry.get("name")) or "piece") for entry in listed[:3] if entry.get("image")]
     except Exception:
         return JSONResponse({"error": "bad JSON or image"}, status_code=400)
-    if person is None or top is None:
-        return JSONResponse({"error": "person and top are required"}, status_code=400)
+    if person is None or not pieces:
+        return JSONResponse({"error": "a person and at least one piece are required"}, status_code=400)
     started = time.time()
     try:
-        out = await run_in_threadpool(
-            tryon,
-            person,
-            top,
-            bottom,
-            plain(data.get("top_name")) or "the top",
-            plain(data.get("bottom_name")) or "the bottom",
-            style_of(data.get("style")),
-        )
+        out = await run_in_threadpool(tryon, person, pieces, style_of(data.get("style")))
     except Exception as error:
         print("tryon failed:", repr(error)[:500], flush=True)
         return JSONResponse({"error": "the try-on step failed", "detail": str(error)[:300]}, status_code=502)
@@ -248,11 +245,13 @@ async def tryon_route(request: Request) -> Response:
     )
 
 
-def studio(image: Image.Image, kind: str, color: str, style: str = "illustrated", seed: int = 0) -> Image.Image:
+def studio(
+    image: Image.Image, kind: str, color: str, style: str = "illustrated", seed: int = 0, garment: str | None = None
+) -> Image.Image:
     from gradio_client import handle_file
 
     noun = NOUNS.get(kind, "outfit")
-    garment = f"{color} {noun}".strip() if color else noun
+    garment = garment or (f"{color} {noun}".strip() if color else noun)
     photo = image.convert("RGB")
     photo.thumbnail((1024, 1024))
     with tempfile.NamedTemporaryFile(suffix=".jpg") as source:
@@ -316,14 +315,18 @@ async def health(_: Request) -> Response:
     return JSONResponse({"ok": True, "model": os.path.basename(MODEL), "loaded": _session is not None})
 
 
-def log_image(name: str, image: Image.Image, seconds: float) -> None:
-    """A small JPEG in the run log, so the steps can be checked without opening the app."""
-    small = image.convert("RGBA")
-    plate = Image.new("RGB", small.size, (241, 240, 238))
-    plate.paste(small, (0, 0), small)
-    plate.thumbnail((360, 360))
+def log_image(name: str, image: Image.Image, seconds: float, full: bool = False) -> None:
+    """A small JPEG in the run log, so the steps can be checked without opening the app;
+    with full, the image itself as a WebP with transparency."""
     buffer = io.BytesIO()
-    plate.save(buffer, "JPEG", quality=80)
+    if full:
+        image.convert("RGBA").save(buffer, "WEBP", quality=90, method=6)
+    else:
+        small = image.convert("RGBA")
+        plate = Image.new("RGB", small.size, (241, 240, 238))
+        plate.paste(small, (0, 0), small)
+        plate.thumbnail((360, 360))
+        plate.save(buffer, "JPEG", quality=80)
     text = base64.b64encode(buffer.getvalue()).decode()
     print(f"SELFTEST-BEGIN {name} {seconds:.1f}s", flush=True)
     for at in range(0, len(text), 900):
@@ -359,14 +362,11 @@ def self_test() -> None:
                 "drawn-figure-dressed",
                 lambda: tryon(
                     drawn.get("figure", avatar),
-                    drawn.get("top", top),
-                    drawn.get("skirt", bottom),
-                    f"{top_color} top",
-                    f"{bottom_color} skirt",
+                    [(drawn.get("top", top), f"{top_color} top"), (drawn.get("skirt", bottom), f"{bottom_color} skirt")],
                 ),
             ),
             ("photo-top", lambda: studio(on_white(top), "top", top_color, "photo")),
-            ("photo-tryon", lambda: tryon(avatar, top, bottom, f"{top_color} top", f"{bottom_color} skirt", "photo")),
+            ("photo-tryon", lambda: tryon(avatar, [(top, f"{top_color} top"), (bottom, f"{bottom_color} skirt")], "photo")),
         ]
     except Exception as error:
         print("SELFTEST-ERROR setup", repr(error)[:300], flush=True)
@@ -380,13 +380,39 @@ def self_test() -> None:
     print("SELFTEST-DONE", flush=True)
 
 
+def redraw_seed() -> None:
+    """Runs when REDRAW_SEED is set: draws the shipped closet from its source photos in seed-src/
+    (jobs.json lists them) and prints each drawing in full to the run log, to be put in the seed."""
+    folder = os.path.join(HERE, "seed-src")
+    try:
+        jobs = json.load(open(os.path.join(folder, "jobs.json")))
+    except Exception as error:
+        print("REDRAW-ERROR setup", repr(error)[:300], flush=True)
+        return
+    for job in jobs:
+        started = time.time()
+        try:
+            source = Image.open(os.path.join(folder, job["source"]))
+            source.load()
+            if job.get("figure"):
+                out = figure(source)
+            else:
+                out = studio(source, job.get("kind", ""), "", "illustrated", 0, job.get("garment"))
+            log_image(job["out"], out, time.time() - started, full=True)
+        except Exception as error:
+            print(f"SELFTEST-ERROR {job.get('out')} after {time.time() - started:.0f}s:", repr(error)[:400], flush=True)
+    print("SELFTEST-DONE", flush=True)
+
+
 def warm() -> None:
     # Load the model in the background so the first photo does not wait for it.
     try:
         session()
     except Exception as error:  # the health route still answers; the first request retries
         print("model failed to load:", error, flush=True)
-    if os.environ.get("SELFTEST"):
+    if os.environ.get("REDRAW_SEED"):
+        redraw_seed()
+    elif os.environ.get("SELFTEST"):
         self_test()
 
 

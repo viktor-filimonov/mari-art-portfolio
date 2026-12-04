@@ -90,11 +90,11 @@ NEGATIVE = "low quality, blurry, distorted, extra limbs, text, watermark, person
 
 
 def fit(image: Image.Image, long_side: int = 1024) -> Image.Image:
-    """RGB, long side at most `long_side`, both sides multiples of 16."""
+    """RGB, long side `long_side` (small cutouts are scaled up), both sides multiples of 16."""
     image = image.convert("RGB")
-    k = min(1.0, long_side / max(image.size))
-    w = max(256, int(image.width * k) // 16 * 16)
-    h = max(256, int(image.height * k) // 16 * 16)
+    k = long_side / max(image.size)
+    w = max(256, round(image.width * k / 16) * 16)
+    h = max(256, round(image.height * k / 16) * 16)
     return image.resize((w, h), Image.LANCZOS)
 
 
@@ -195,27 +195,29 @@ def avatar(person: Image.Image, seed: int = 0) -> Image.Image:
     )
 
 
-@spaces.GPU(duration=100, size="xlarge")
+@spaces.GPU(duration=120, size="xlarge")
 def tryon(
     person: Image.Image,
-    top: Image.Image,
-    bottom: Image.Image | None,
-    top_name: str,
-    bottom_name: str,
+    first: Image.Image,
+    second: Image.Image | None,
+    third: Image.Image | None,
+    first_name: str,
+    second_name: str,
+    third_name: str,
     seed: int = 0,
     style: str = "photo",
 ) -> Image.Image:
-    """The person wearing the top and the bottom, or a dress (as the top) with no bottom."""
-    if person is None or top is None:
-        raise gr.Error("Send a person and at least a top.")
+    """The person wearing up to three pieces: a top or dress first, then a bottom, shoes or a bag."""
+    if person is None or first is None:
+        raise gr.Error("Send a person and at least one piece.")
     person = fit(person)
-    top_name = clean(top_name, "top")
-    bottom_name = clean(bottom_name, "bottom")
-    images = [person, fit(top, 768)] + ([fit(bottom, 768)] if bottom is not None else [])
-    if bottom is not None:
-        wear = f"the {top_name} from image 2 and the {bottom_name} from image 3"
-    else:
-        wear = f"the {top_name} from image 2"
+    pieces = [(first, clean(first_name, "top"))]
+    for image, name in ((second, second_name), (third, third_name)):
+        if image is not None:
+            pieces.append((image, clean(name, "piece")))
+    images = [person] + [fit(image, 768) for image, _ in pieces]
+    named = [f"the {name} from image {at + 2}" for at, (_, name) in enumerate(pieces)]
+    wear = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
     if BACKEND == "klein":
         pipe.set_adapters(["tryon"], adapter_weights=[1.0])
         return pipe(
@@ -229,15 +231,16 @@ def tryon(
         ).images[0]
     if style == "illustrated":
         prompt = (
-            f"The illustrated figure in image 1 now wears {wear}, replacing the plain top and shorts. "
-            "Copy each garment's shape, colour, pattern and details, and let it drape naturally on the body. "
+            f"The illustrated figure in image 1 now wears {wear}, replacing the plain basics they wear now. "
+            "Copy each piece's shape, colour, pattern and details exactly, and let the clothes drape naturally on the body; "
+            "a bag hangs from the shoulder or the hand. "
             f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "
-            "Full body, plain white background, no text."
+            "Full body from head to feet, plain white background, no text."
         )
     else:
         prompt = (
             f"The person in image 1 now wears {wear}, replacing their clothes. "
-            "Keep the person's face, hair, body shape, pose, shoes and accessories exactly the same. "
+            "Keep the person's face, hair, body shape and pose exactly the same. "
             "Full body, plain white background."
         )
     return edit(images, prompt, person.width, person.height, seed, "low quality, blurry, distorted, extra limbs, text, watermark")
@@ -262,16 +265,21 @@ with gr.Blocks(title="Wardrobe GPU") as demo:
     with gr.Tab("Try-on"):
         with gr.Row():
             on_person = gr.Image(type="pil", label="Person")
-            on_top = gr.Image(type="pil", label="Top or dress")
-            on_bottom = gr.Image(type="pil", label="Bottom (optional)")
+            on_first = gr.Image(type="pil", label="Top or dress")
+            on_second = gr.Image(type="pil", label="Second piece (optional)")
+            on_third = gr.Image(type="pil", label="Third piece (optional)")
             on_out = gr.Image(type="pil", label="Result")
         with gr.Row():
-            on_top_name = gr.Textbox(value="black sweater", label="Top")
-            on_bottom_name = gr.Textbox(value="black skirt", label="Bottom")
+            on_first_name = gr.Textbox(value="black sweater", label="First")
+            on_second_name = gr.Textbox(value="black skirt", label="Second")
+            on_third_name = gr.Textbox(value="black shoes", label="Third")
             on_seed = gr.Number(value=0, precision=0, label="Seed (-1 random)")
             on_style = gr.Dropdown(list(STYLES), value="illustrated", label="Style")
         gr.Button("Try on").click(
-            tryon, [on_person, on_top, on_bottom, on_top_name, on_bottom_name, on_seed, on_style], on_out, api_name="tryon"
+            tryon,
+            [on_person, on_first, on_second, on_third, on_first_name, on_second_name, on_third_name, on_seed, on_style],
+            on_out,
+            api_name="tryon",
         )
 
 demo.queue(max_size=8).launch()

@@ -38,12 +38,7 @@ export async function drawFigure(_cutoutUri: string): Promise<string | null> {
   return null;
 }
 
-export async function renderLook(
-  _personUri: string,
-  _top: LookPiece,
-  _bottom?: LookPiece,
-  _style?: DrawStyle,
-): Promise<string | null> {
+export async function renderLook(_personUri: string, _pieces: LookPiece[], _style?: DrawStyle): Promise<string | null> {
   return null;
 }
 

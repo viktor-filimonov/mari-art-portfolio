@@ -8,8 +8,8 @@ import type { Avatar, Item, Slots, Tag } from "./types";
  */
 
 type SeedFile = {
-  items: (Tag & { file: string; fit?: { w: number; h: number } })[];
-  avatar?: { file: string; baseFile?: string; size: { w: number; h: number }; slots: Slots };
+  items: (Tag & { file: string; drawnFile?: string; kind?: Item["kind"]; fit?: { w: number; h: number } })[];
+  avatar?: { file: string; baseFile?: string; drawnFile?: string; size: { w: number; h: number }; slots: Slots };
 };
 
 export async function loadSeed(ownerId: string): Promise<{ items: Item[]; avatar: Avatar | null } | null> {
@@ -20,25 +20,33 @@ export async function loadSeed(ownerId: string): Promise<{ items: Item[]; avatar
     if (!response.ok) return null;
     const seed = (await response.json()) as SeedFile;
     if (!Array.isArray(seed.items) || !seed.items.length) return null;
-    const items: Item[] = seed.items.map(({ file, ...rest }, index) => ({
+    // A drawn version, when the seed has one, is what the closet shows; the cutout stays as the original.
+    const items: Item[] = seed.items.map(({ file, drawnFile, ...rest }, index) => ({
       ...rest,
       id: `seed-${index}`,
       ownerId,
-      cropUri: root + file,
-      thumbUri: root + file,
+      cropUri: root + (drawnFile ?? file),
+      thumbUri: root + (drawnFile ?? file),
       originalCropUri: root + file,
       sourcePhotoId: "seed",
-      beautified: false,
+      beautified: Boolean(drawnFile),
     }));
-    const avatar: Avatar | null = seed.avatar
+    const figure = seed.avatar;
+    const photoBase = figure?.baseFile ? root + figure.baseFile : undefined;
+    const drawn = figure?.drawnFile ? root + figure.drawnFile : undefined;
+    const avatar: Avatar | null = figure
       ? {
           id: "seed-avatar",
           ownerId,
-          cutoutUri: root + seed.avatar.file,
-          baseUri: seed.avatar.baseFile ? root + seed.avatar.baseFile : undefined,
+          cutoutUri: drawn ?? root + figure.file,
+          baseUri: drawn ?? photoBase,
           createdAt: new Date().toISOString(),
-          size: seed.avatar.size,
-          slots: seed.avatar.slots,
+          size: figure.size,
+          slots: figure.slots,
+          drawn: Boolean(drawn),
+          drawnUri: drawn,
+          photoUri: root + figure.file,
+          photoBaseUri: photoBase,
         }
       : null;
     return { items, avatar };

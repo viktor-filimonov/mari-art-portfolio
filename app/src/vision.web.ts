@@ -707,24 +707,19 @@ async function readAsDataUrl(blob: Blob): Promise<string> {
 }
 
 /**
- * The figure redrawn wearing the pieces (FLUX.2-klein with the try-on LoRA on
- * the GPU Space), cut out on the server. A dress goes in as the top with no
- * bottom. Null when there is no server or it fails.
+ * The figure redrawn wearing up to three pieces (a top or dress first) by the
+ * GPU Space, cut out on the server. Null when there is no server or it fails.
  */
 export async function renderLook(
   personUri: string,
-  top: LookPiece,
-  bottom?: LookPiece,
+  pieces: LookPiece[],
   style: DrawStyle = "illustrated",
 ): Promise<string | null> {
-  if (!serverAvailable()) return null;
+  if (!serverAvailable() || !pieces.length) return null;
   try {
     const body = JSON.stringify({
       person: await asDataUrl(personUri),
-      top: await asDataUrl(top.uri, 768),
-      top_name: top.name,
-      bottom: bottom ? await asDataUrl(bottom.uri, 768) : undefined,
-      bottom_name: bottom?.name,
+      pieces: await Promise.all(pieces.slice(0, 3).map(async (piece) => ({ image: await asDataUrl(piece.uri, 768), name: piece.name }))),
       style,
     });
     const controller = new AbortController();

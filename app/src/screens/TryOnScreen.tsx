@@ -35,11 +35,11 @@ export function TryOnScreen() {
   const [query, setQuery] = useState("");
   const [worn, setWorn] = useState<Item[]>([]);
   const [saved, setSaved] = useState(false);
-  // A generated picture of the figure in the current look, and whether it is on show.
-  const [rendered, setRendered] = useState<{ key: string; uri: string } | null>(null);
+  // Drawn pictures of the figure, one per look, and whether the drawing is on show (photo figure only).
+  const [renders, setRenders] = useState<Record<string, string>>({});
+  const [failed, setFailed] = useState<Record<string, true>>({});
   const [showRender, setShowRender] = useState(true);
-  const [rendering, setRendering] = useState(false);
-  const [renderNote, setRenderNote] = useState("");
+  const [rendering, setRendering] = useState<string | null>(null);
 
   // Arriving from Today or Looks with an outfit to put on.
   useEffect(() => {
@@ -69,35 +69,50 @@ export function TryOnScreen() {
   });
 
   // A drawn look belongs to the figure it was drawn on.
-  const lookKey = `${avatar?.cutoutUri.length ?? 0}:${worn.map((item) => item.id).sort().join("+")}`;
-  const renderedNow = rendered && rendered.key === lookKey && showRender ? rendered.uri : undefined;
-  const dress = worn.find((item) => item.category === "dress");
-  const upper = dress ?? worn.find((item) => item.category === "top" || item.category === "outerwear");
-  const lower = dress ? undefined : worn.find((item) => item.category === "bottom");
-  const canRender = serverAvailable() && Boolean(avatar) && Boolean(upper) && !busy;
+  const lookKey = `${avatar?.id ?? ""}:${avatar?.drawn ? "drawn" : "photo"}:${worn.map((item) => item.id).sort().join("+")}`;
+  const drawnMode = Boolean(avatar?.drawn) && serverAvailable();
+  // What the drawing gets: the top or dress first, then bottom, shoes, bag; three at most.
+  const order: Category[] = ["dress", "top", "outerwear", "bottom", "shoes", "bag", "accessory"];
+  const lookPieces = [...worn].sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category)).slice(0, 3);
+  const renderedNow = renders[lookKey] && (drawnMode || showRender) ? renders[lookKey] : undefined;
+  const canRender = serverAvailable() && Boolean(avatar) && lookPieces.length > 0 && !busy;
   const canDrawFigure = serverAvailable() && Boolean(avatar) && !avatar?.drawn && !busy;
   const canSwitchFigure = Boolean(avatar?.drawnUri && avatar?.photoUri);
   const pieceName = (item: Item) => `${colorLabel[item.colors[0]]} ${item.kind ?? categoryLabel[item.category]}`.toLowerCase();
 
   const render = async () => {
-    if (!avatar || !upper || rendering) return;
-    setRendering(true);
-    setRenderNote("");
+    if (!avatar || !lookPieces.length || rendering) return;
     const key = lookKey;
+    setRendering(key);
     const uri = await renderLook(
       avatar.cutoutUri,
-      { uri: upper.cropUri, name: pieceName(upper) },
-      lower ? { uri: lower.cropUri, name: pieceName(lower) } : undefined,
+      lookPieces.map((item) => ({ uri: item.cropUri, name: pieceName(item) })),
       avatar.drawn ? "illustrated" : "photo",
     );
-    setRendering(false);
+    setRendering(null);
     if (uri) {
-      setRendered({ key, uri });
+      setRenders((current) => ({ ...current, [key]: uri }));
       setShowRender(true);
     } else {
-      setRenderNote("Could not draw this look right now. The collage stays.");
+      setFailed((current) => ({ ...current, [key]: true }));
     }
   };
+
+  // With the drawn figure there is no collage: the figure is redrawn in each look, a moment after it settles.
+  useEffect(() => {
+    if (!drawnMode || !canRender || rendering || renders[lookKey] || failed[lookKey]) return;
+    const timer = setTimeout(() => void render(), 1200);
+    return () => clearTimeout(timer);
+    // render reads the same values; listing it would restart the wait on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawnMode, canRender, rendering, renders, failed, lookKey]);
+
+  const renderNote = failed[lookKey]
+    ? drawnMode
+      ? "Could not draw this look right now. Try again in a minute."
+      : "Could not draw this look right now. The collage stays."
+    : "";
+  const drawingThis = rendering !== null && rendering === lookKey;
 
   const isOn = (item: Item) => worn.some((entry) => entry.id === item.id);
   const toggle = (item: Item) => {
@@ -136,8 +151,8 @@ export function TryOnScreen() {
         <IconButton icon="user" label="Change your photo" onPress={() => setScreen("avatar")} />
         <IconButton icon="sparkle" label="Style me" onPress={() => void styleMe()} disabled={items.length === 0} />
         {canDrawFigure ? <IconButton icon="pen" label="Draw my figure" onPress={() => void drawAvatar()} /> : null}
-        {canRender ? (
-          <IconButton icon="image" label="Draw me in this look" onPress={() => void render()} disabled={rendering} />
+        {canRender && !drawnMode ? (
+          <IconButton icon="image" label="Draw me in this look" onPress={() => void render()} disabled={rendering !== null} />
         ) : null}
         <IconButton
           icon="close"
@@ -149,7 +164,12 @@ export function TryOnScreen() {
           disabled={worn.length === 0}
         />
       </View>
-      <Podium avatar={avatar} worn={renderedNow ? [] : worn} previewUri={renderedNow} height={figureHeight} />
+      <Podium avatar={avatar} worn={renderedNow || drawnMode ? [] : worn} previewUri={renderedNow} height={figureHeight} />
+      {drawingThis && drawnMode ? (
+        <View style={styles.drawing}>
+          <Working label="Dressing your figure, about a minute" />
+        </View>
+      ) : null}
       <View style={styles.wornStrip}>
         {worn.map((item) => (
           <Pressable key={item.id} onPress={() => toggle(item)} accessibilityLabel={`Take off ${categoryLabel[item.category]}`}>
@@ -197,7 +217,7 @@ export function TryOnScreen() {
           </View>
         );
       })}
-      {rendering ? <Working label="Drawing you in this look, about a minute" /> : null}
+      {rendering && !drawnMode ? <Working label="Drawing you in this look, about a minute" /> : null}
       {busy && progress ? <Working label={progress} /> : null}
       {canSwitchFigure ? (
         <View style={styles.renderRow}>
@@ -206,7 +226,7 @@ export function TryOnScreen() {
         </View>
       ) : null}
       {renderNote ? <Text style={styles.quiet}>{renderNote}</Text> : null}
-      {rendered && rendered.key === lookKey ? (
+      {renders[lookKey] && !drawnMode ? (
         <View style={styles.renderRow}>
           <Chip label="Drawn" active={showRender} onPress={() => setShowRender(true)} />
           <Chip label="Collage" active={!showRender} onPress={() => setShowRender(false)} />
@@ -219,12 +239,19 @@ export function TryOnScreen() {
           onPress={save}
           disabled={worn.length === 0 || saved}
         />
-        {canRender ? (
+        {canRender && (!drawnMode || failed[lookKey]) ? (
           <GhostButton
-            label={rendering ? "Drawing…" : "Draw me in this look"}
+            label={rendering ? "Drawing…" : drawnMode ? "Try drawing again" : "Draw me in this look"}
             icon="image"
-            onPress={() => void render()}
-            disabled={rendering}
+            onPress={() => {
+              setFailed((current) => {
+                const next = { ...current };
+                delete next[lookKey];
+                return next;
+              });
+              if (!drawnMode) void render();
+            }}
+            disabled={rendering !== null}
           />
         ) : null}
         {canDrawFigure ? <GhostButton label="Draw my figure" icon="pen" onPress={() => void drawAvatar()} /> : null}
@@ -296,6 +323,7 @@ const styles = StyleSheet.create({
   },
   lookActions: { gap: 10, marginTop: 6 },
   renderRow: { flexDirection: "row", gap: 8 },
+  drawing: { position: "absolute", top: 12, left: 0, right: 0, alignItems: "center" },
   wide: { flex: 1, flexDirection: "row", gap: 20, padding: 20 },
   browseWide: { width: 348, gap: 16, borderRadius: radius.card },
   gridWide: { flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 18, paddingBottom: 8 },
