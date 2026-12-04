@@ -6,7 +6,8 @@ import { Podium } from "../Podium";
 import { useStore } from "../store";
 import { radius, theme, type } from "../theme";
 import type { Category, Item } from "../types";
-import { Card, Eyebrow, GhostButton, IconButton, ItemCard, PrimaryButton, SearchField, Tabs, Thumb } from "../ui";
+import { Card, Chip, Eyebrow, GhostButton, IconButton, ItemCard, PrimaryButton, SearchField, Tabs, Thumb, Working } from "../ui";
+import { renderLook, serverAvailable } from "../vision";
 
 /** Putting a piece on takes off whatever it cannot be worn with. */
 function putOn(current: Item[], item: Item): Item[] {
@@ -33,6 +34,11 @@ export function TryOnScreen() {
   const [query, setQuery] = useState("");
   const [worn, setWorn] = useState<Item[]>([]);
   const [saved, setSaved] = useState(false);
+  // A generated picture of the figure in the current look, and whether it is on show.
+  const [rendered, setRendered] = useState<{ key: string; uri: string } | null>(null);
+  const [showRender, setShowRender] = useState(true);
+  const [rendering, setRendering] = useState(false);
+  const [renderNote, setRenderNote] = useState("");
 
   // Arriving from Today or Looks with an outfit to put on.
   useEffect(() => {
@@ -60,6 +66,33 @@ export function TryOnScreen() {
     const hay = `${categoryLabel[item.category]} ${item.colors.map((color) => colorLabel[color]).join(" ")}`.toLowerCase();
     return hay.includes(query.trim().toLowerCase());
   });
+
+  const lookKey = worn.map((item) => item.id).sort().join("+");
+  const renderedNow = rendered && rendered.key === lookKey && showRender ? rendered.uri : undefined;
+  const dress = worn.find((item) => item.category === "dress");
+  const upper = dress ?? worn.find((item) => item.category === "top" || item.category === "outerwear");
+  const lower = dress ? undefined : worn.find((item) => item.category === "bottom");
+  const canRender = serverAvailable() && Boolean(avatar) && Boolean(upper);
+  const pieceName = (item: Item) => `${colorLabel[item.colors[0]]} ${item.kind ?? categoryLabel[item.category]}`.toLowerCase();
+
+  const render = async () => {
+    if (!avatar || !upper || rendering) return;
+    setRendering(true);
+    setRenderNote("");
+    const key = lookKey;
+    const uri = await renderLook(
+      avatar.cutoutUri,
+      { uri: upper.cropUri, name: pieceName(upper) },
+      lower ? { uri: lower.cropUri, name: pieceName(lower) } : undefined,
+    );
+    setRendering(false);
+    if (uri) {
+      setRendered({ key, uri });
+      setShowRender(true);
+    } else {
+      setRenderNote("Could not draw this look right now. The collage stays.");
+    }
+  };
 
   const isOn = (item: Item) => worn.some((entry) => entry.id === item.id);
   const toggle = (item: Item) => {
@@ -97,6 +130,9 @@ export function TryOnScreen() {
       <View style={styles.rail}>
         <IconButton icon="user" label="Change your photo" onPress={() => setScreen("avatar")} />
         <IconButton icon="sparkle" label="Style me" onPress={() => void styleMe()} disabled={items.length === 0} />
+        {canRender ? (
+          <IconButton icon="image" label="Draw me in this look" onPress={() => void render()} disabled={rendering} />
+        ) : null}
         <IconButton
           icon="close"
           label="Take everything off"
@@ -107,7 +143,7 @@ export function TryOnScreen() {
           disabled={worn.length === 0}
         />
       </View>
-      <Podium avatar={avatar} worn={worn} height={figureHeight} />
+      <Podium avatar={avatar} worn={renderedNow ? [] : worn} previewUri={renderedNow} height={figureHeight} />
       <View style={styles.wornStrip}>
         {worn.map((item) => (
           <Pressable key={item.id} onPress={() => toggle(item)} accessibilityLabel={`Take off ${categoryLabel[item.category]}`}>
@@ -155,6 +191,14 @@ export function TryOnScreen() {
           </View>
         );
       })}
+      {rendering ? <Working label="Drawing you in this look, about a minute" /> : null}
+      {renderNote ? <Text style={styles.quiet}>{renderNote}</Text> : null}
+      {rendered && rendered.key === lookKey ? (
+        <View style={styles.renderRow}>
+          <Chip label="Drawn" active={showRender} onPress={() => setShowRender(true)} />
+          <Chip label="Collage" active={!showRender} onPress={() => setShowRender(false)} />
+        </View>
+      ) : null}
       <View style={styles.lookActions}>
         <PrimaryButton
           label={saved ? "Saved to Looks" : "Save look"}
@@ -162,6 +206,14 @@ export function TryOnScreen() {
           onPress={save}
           disabled={worn.length === 0 || saved}
         />
+        {canRender ? (
+          <GhostButton
+            label={rendering ? "Drawing…" : "Draw me in this look"}
+            icon="image"
+            onPress={() => void render()}
+            disabled={rendering}
+          />
+        ) : null}
         <GhostButton label="Style me" icon="sparkle" onPress={() => void styleMe()} disabled={items.length === 0} />
       </View>
     </Card>
@@ -229,6 +281,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   lookActions: { gap: 10, marginTop: 6 },
+  renderRow: { flexDirection: "row", gap: 8 },
   wide: { flex: 1, flexDirection: "row", gap: 20, padding: 20 },
   browseWide: { width: 348, gap: 16, borderRadius: radius.card },
   gridWide: { flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 18, paddingBottom: 8 },

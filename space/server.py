@@ -12,11 +12,16 @@ POST /api/studio?kind=skirt&color=black
                   reply: a PNG with transparency: that garment alone, redrawn as a
                   studio shot by the GPU Space (FLUX.2-klein + try-off LoRA), then
                   cut from its white background with BiRefNet
+POST /api/tryon   JSON {person, top, bottom?, top_name, bottom_name?}, images as
+                  data URLs: the person redrawn wearing the pieces (try-on LoRA),
+                  cut out with BiRefNet; a PNG with transparency
 GET  /api/health  reply: {"ok": true, ...}
 """
 
+import base64
 import contextlib
 import io
+import json
 import os
 import inspect
 import tempfile
@@ -125,6 +130,91 @@ def trimmed(rgba: Image.Image, margin: float = 0.04) -> Image.Image:
     return rgba.crop((max(0, box[0] - pad), max(0, box[1] - pad), min(rgba.width, box[2] + pad), min(rgba.height, box[3] + pad)))
 
 
+def on_white(image: Image.Image) -> Image.Image:
+    if image.mode in ("RGBA", "LA", "P"):
+        image = image.convert("RGBA")
+        plate = Image.new("RGB", image.size, (255, 255, 255))
+        plate.paste(image, (0, 0), image)
+        return plate
+    return image.convert("RGB")
+
+
+def result_path(result) -> str:
+    return result if isinstance(result, str) else (result.get("path") if isinstance(result, dict) else result[0])
+
+
+def cut_out(shot: Image.Image) -> Image.Image:
+    with _run_lock:
+        alpha = matte(shot)
+    rgba = shot.convert("RGB")
+    rgba.putalpha(alpha)
+    return trimmed(rgba)
+
+
+def tryon(person: Image.Image, top: Image.Image, bottom: Image.Image | None, top_name: str, bottom_name: str) -> Image.Image:
+    from gradio_client import handle_file
+
+    if bottom is not None:
+        wear = f"{top_name} and {bottom_name} as shown in the reference images"
+    else:
+        wear = f"{top_name} as shown in the reference image"
+    prompt = f"TRYON the person in the first image, standing. Replace the outfit with {wear}. Keep the face, hair, pose and shoes. The final image is a full body shot."
+    with tempfile.TemporaryDirectory() as folder:
+        paths = []
+        for name, image in (("person", person), ("top", top), ("bottom", bottom)):
+            if image is None:
+                paths.append(None)
+                continue
+            path = os.path.join(folder, f"{name}.jpg")
+            picture = on_white(image)
+            picture.thumbnail((1024, 1024))
+            picture.save(path, "JPEG", quality=92)
+            paths.append(handle_file(path))
+        result = gpu_client().predict(*paths, prompt, 28, 2.5, 0, api_name="/tryon")
+    return cut_out(Image.open(result_path(result)))
+
+
+def from_data_url(value: str | None) -> Image.Image | None:
+    if not value:
+        return None
+    raw = base64.b64decode(value.split(",", 1)[-1])
+    image = Image.open(io.BytesIO(raw))
+    image.load()
+    return image
+
+
+def plain(text: str | None, limit: int = 60) -> str:
+    return "".join(ch for ch in (text or "") if ch.isalnum() or ch in " -")[:limit].strip().lower()
+
+
+async def tryon_route(request: Request) -> Response:
+    body = await request.body()
+    if not body or len(body) > 3 * MAX_BYTES:
+        return JSONResponse({"error": "send JSON with person and top images"}, status_code=400)
+    try:
+        data = json.loads(body)
+        person, top, bottom = (from_data_url(data.get(key)) for key in ("person", "top", "bottom"))
+    except Exception:
+        return JSONResponse({"error": "bad JSON or image"}, status_code=400)
+    if person is None or top is None:
+        return JSONResponse({"error": "person and top are required"}, status_code=400)
+    started = time.time()
+    try:
+        out = await run_in_threadpool(
+            tryon, person, top, bottom, plain(data.get("top_name")) or "the top", plain(data.get("bottom_name")) or "the bottom"
+        )
+    except Exception as error:
+        print("tryon failed:", repr(error)[:500], flush=True)
+        return JSONResponse({"error": "the try-on step failed", "detail": str(error)[:300]}, status_code=502)
+    buffer = io.BytesIO()
+    out.save(buffer, "PNG")
+    return Response(
+        buffer.getvalue(),
+        media_type="image/png",
+        headers={"X-Tryon-Seconds": f"{time.time() - started:.1f}", "Cache-Control": "no-store"},
+    )
+
+
 def studio(image: Image.Image, kind: str, color: str) -> Image.Image:
     from gradio_client import handle_file
 
@@ -135,13 +225,7 @@ def studio(image: Image.Image, kind: str, color: str) -> Image.Image:
     with tempfile.NamedTemporaryFile(suffix=".jpg") as source:
         photo.save(source.name, "JPEG", quality=92)
         result = gpu_client().predict(handle_file(source.name), garment, 28, 5.0, 0, api_name="/tryoff")
-    path = result if isinstance(result, str) else (result.get("path") if isinstance(result, dict) else result[0])
-    shot = Image.open(path).convert("RGB")
-    with _run_lock:
-        alpha = matte(shot)
-    rgba = shot.copy()
-    rgba.putalpha(alpha)
-    return trimmed(rgba)
+    return cut_out(Image.open(result_path(result)))
 
 
 async def studio_route(request: Request) -> Response:
@@ -174,12 +258,61 @@ async def health(_: Request) -> Response:
     return JSONResponse({"ok": True, "model": os.path.basename(MODEL), "loaded": _session is not None})
 
 
+def log_image(name: str, image: Image.Image, seconds: float) -> None:
+    """A small JPEG in the run log, so the steps can be checked without opening the app."""
+    small = image.convert("RGBA")
+    plate = Image.new("RGB", small.size, (241, 240, 238))
+    plate.paste(small, (0, 0), small)
+    plate.thumbnail((360, 360))
+    buffer = io.BytesIO()
+    plate.save(buffer, "JPEG", quality=80)
+    text = base64.b64encode(buffer.getvalue()).decode()
+    print(f"SELFTEST-BEGIN {name} {seconds:.1f}s", flush=True)
+    for at in range(0, len(text), 900):
+        print("SELFTEST-DATA " + text[at : at + 900], flush=True)
+    print(f"SELFTEST-END {name}", flush=True)
+
+
+def self_test() -> None:
+    """Runs when the SELFTEST variable is set: the studio and try-on steps on the shipped closet."""
+    seed_dir = os.path.join(STATIC, "seed")
+    try:
+        seed = json.load(open(os.path.join(seed_dir, "seed.json")))
+        avatar = Image.open(os.path.join(seed_dir, seed["avatar"]["file"]))
+        items = seed["items"]
+
+        def item(category: str):
+            found = next((entry for entry in items if entry["category"] == category), None)
+            return (Image.open(os.path.join(seed_dir, found["file"])), found["colors"][0]) if found else (None, "")
+
+        top, top_color = item("top")
+        bottom, bottom_color = item("bottom")
+        jobs = [
+            ("studio-dress-from-figure", lambda: studio(on_white(avatar), "dress", "beige")),
+            ("studio-top-from-cutout", lambda: studio(on_white(top), "top", top_color)),
+            ("studio-skirt-from-cutout", lambda: studio(on_white(bottom), "skirt", bottom_color)),
+            ("tryon-top-and-skirt", lambda: tryon(avatar, top, bottom, f"{top_color} top", f"{bottom_color} skirt")),
+        ]
+    except Exception as error:
+        print("SELFTEST-ERROR setup", repr(error)[:300], flush=True)
+        return
+    for name, job in jobs:
+        started = time.time()
+        try:
+            log_image(name, job(), time.time() - started)
+        except Exception as error:
+            print(f"SELFTEST-ERROR {name} after {time.time() - started:.0f}s:", repr(error)[:400], flush=True)
+    print("SELFTEST-DONE", flush=True)
+
+
 def warm() -> None:
     # Load the model in the background so the first photo does not wait for it.
     try:
         session()
     except Exception as error:  # the health route still answers; the first request retries
         print("model failed to load:", error, flush=True)
+    if os.environ.get("SELFTEST"):
+        self_test()
 
 
 @contextlib.asynccontextmanager
@@ -191,6 +324,7 @@ async def lifespan(_: Starlette):
 routes = [
     Route("/api/matte", matte_route, methods=["POST"]),
     Route("/api/studio", studio_route, methods=["POST"]),
+    Route("/api/tryon", tryon_route, methods=["POST"]),
     Route("/api/health", health, methods=["GET"]),
 ]
 if os.path.isdir(STATIC):
@@ -198,6 +332,6 @@ if os.path.isdir(STATIC):
 
 app = Starlette(
     routes=routes,
-    middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], expose_headers=["X-Matte-Seconds", "X-Studio-Seconds"])],
+    middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], expose_headers=["X-Matte-Seconds", "X-Studio-Seconds", "X-Tryon-Seconds"])],
     lifespan=lifespan,
 )

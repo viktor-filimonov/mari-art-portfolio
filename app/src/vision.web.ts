@@ -678,6 +678,61 @@ export async function analyze(uri: string, progress?: Progress): Promise<Parsed 
   };
 }
 
+/** True when the page runs next to the server (BiRefNet, studio shots, try-on). */
+export function serverAvailable(): boolean {
+  return Boolean(CUTOUT_URL) && visionAvailable();
+}
+
+export type LookPiece = { uri: string; name: string };
+
+async function asDataUrl(uri: string, maxSide = 1024): Promise<string> {
+  if (uri.startsWith("data:")) return uri;
+  const image = await loadImage(uri);
+  const k = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+  const [canvas, ctx] = canvasOf(image.naturalWidth * k, image.naturalHeight * k);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
+
+async function readAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("read"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * The figure redrawn wearing the pieces (FLUX.2-klein with the try-on LoRA on
+ * the GPU Space), cut out on the server. A dress goes in as the top with no
+ * bottom. Null when there is no server or it fails.
+ */
+export async function renderLook(personUri: string, top: LookPiece, bottom?: LookPiece): Promise<string | null> {
+  if (!serverAvailable()) return null;
+  try {
+    const body = JSON.stringify({
+      person: await asDataUrl(personUri),
+      top: await asDataUrl(top.uri, 768),
+      top_name: top.name,
+      bottom: bottom ? await asDataUrl(bottom.uri, 768) : undefined,
+      bottom_name: bottom?.name,
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 300_000);
+    const response = await fetch(base(CUTOUT_URL.replace(/matte$/, "tryon")), {
+      method: "POST",
+      body,
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!response.ok) return null;
+    return await readAsDataUrl(await response.blob());
+  } catch {
+    return null;
+  }
+}
+
 /**
  * One garment redrawn as a studio shot, as if on an invisible mannequin: the
  * server sends the outfit photo to the GPU Space (FLUX.2-klein with a try-off
@@ -705,13 +760,7 @@ export async function studioShot(photoUri: string, kind: string, color: string):
       signal: controller.signal,
     }).finally(() => clearTimeout(timer));
     if (!response.ok) return null;
-    const blob = await response.blob();
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("read"));
-      reader.readAsDataURL(blob);
-    });
+    return await readAsDataUrl(await response.blob());
   } catch {
     return null;
   }

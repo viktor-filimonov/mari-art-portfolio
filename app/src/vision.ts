@@ -20,6 +20,16 @@ export async function studioShot(_photoUri: string, _kind: string, _color: strin
   return null;
 }
 
+export function serverAvailable(): boolean {
+  return false;
+}
+
+export type LookPiece = { uri: string; name: string };
+
+export async function renderLook(_personUri: string, _top: LookPiece, _bottom?: LookPiece): Promise<string | null> {
+  return null;
+}
+
 export async function studioPlate(_uri: string): Promise<string | null> {
   return null;
 }

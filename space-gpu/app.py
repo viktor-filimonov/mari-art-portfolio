@@ -71,19 +71,21 @@ def tryoff(image: Image.Image, garment: str, steps: int = 28, guidance: float = 
 def tryon(
     person: Image.Image,
     top: Image.Image,
-    bottom: Image.Image,
+    bottom: Image.Image | None,
     prompt: str,
     steps: int = 28,
     guidance: float = 2.5,
     seed: int = 0,
 ) -> Image.Image:
-    """The person wearing the top and the bottom. `prompt` follows the LoRA's TRYON format."""
-    if person is None or top is None or bottom is None:
-        raise gr.Error("Send a person, a top and a bottom.")
+    """The person wearing the top and the bottom (or a dress as the top and no bottom).
+    `prompt` follows the LoRA's TRYON format."""
+    if person is None or top is None:
+        raise gr.Error("Send a person and at least a top.")
     person = fit(person)
+    images = [person, fit(top, 768)] + ([fit(bottom, 768)] if bottom is not None else [])
     pipe.set_adapters(["tryon"], adapter_weights=[1.0])
     return pipe(
-        image=[person, fit(top, 768), fit(bottom, 768)],
+        image=images,
         prompt=prompt if prompt.startswith("TRYON") else f"TRYON {prompt}",
         width=person.width,
         height=person.height,
