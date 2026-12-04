@@ -18,3 +18,6 @@ pipeline/fixtures/body-other.jpg
 app/public/models
 app/public/ort
 app/public/seed
+space/static
+space/models
+space/__pycache__

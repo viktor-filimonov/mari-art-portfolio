@@ -78,6 +78,9 @@ for (const photo of photos) {
 let avatar;
 if (avatarPhoto) {
   await page.getByText("Try on", { exact: true }).click();
+  // With a figure already there, Try on opens on it; change the photo from its rail.
+  const change = page.getByLabel("Change your photo");
+  if (await change.isVisible().catch(() => false)) await change.click();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("Choose a photo").click()]);
   await chooser.setFiles(avatarPhoto);
   await page.getByText("Use this photo").click();

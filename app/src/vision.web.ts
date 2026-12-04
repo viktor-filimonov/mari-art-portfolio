@@ -30,6 +30,13 @@ type Session = {
 export type Progress = (message: string) => void;
 
 const SUFFIX = process.env.EXPO_PUBLIC_MODEL_SUFFIX || ".onnx";
+/**
+ * Optional cutout service (see space/server.py): BiRefNet-lite on a server,
+ * cleaner than MODNet but too big for WebAssembly. Relative URLs resolve
+ * against the page. Without it, or when it fails, MODNet runs in the browser.
+ */
+const CUTOUT_URL = process.env.EXPO_PUBLIC_CUTOUT_URL || "";
+const SERVER_MAX = 1024;
 const MODELS = {
   seg: { file: `seg-clothes${SUFFIX}`, bytes: 28_837_959, label: "outfit model" },
   matte: { file: `matte${SUFFIX}`, bytes: 25_888_640, label: "cutout model" },
@@ -187,9 +194,47 @@ function resizeMap(data: Float32Array, width: number, height: number, outW: numb
   return out;
 }
 
-async function matteOf(source: CanvasImageSource, region: Box, outW: number, outH: number): Promise<Float32Array> {
+/** The person matte from the cutout service, or null if it is not set up or fails. */
+async function serverMatte(source: CanvasImageSource, region: Box, outW: number, outH: number): Promise<Float32Array | null> {
+  if (!CUTOUT_URL) return null;
+  try {
+    const k = Math.min(1, SERVER_MAX / Math.max(region.w, region.h));
+    const [canvas, ctx] = canvasOf(region.w * k, region.h * k);
+    ctx.drawImage(source, region.x, region.y, region.w, region.h, 0, 0, canvas.width, canvas.height);
+    const body = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    if (!body) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90_000);
+    const response = await fetch(base(CUTOUT_URL), {
+      method: "POST",
+      body,
+      headers: { "Content-Type": "image/jpeg" },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!response.ok) return null;
+    const bitmap = await createImageBitmap(await response.blob());
+    const [, out] = canvasOf(outW, outH);
+    out.drawImage(bitmap, 0, 0, outW, outH);
+    const pixels = out.getImageData(0, 0, outW, outH).data;
+    const matte = new Float32Array(outW * outH);
+    for (let i = 0; i < matte.length; i += 1) matte[i] = pixels[i * 4] / 255;
+    return matte;
+  } catch {
+    return null;
+  }
+}
+
+async function matteOf(
+  source: CanvasImageSource,
+  region: Box,
+  outW: number,
+  outH: number,
+  progress?: Progress,
+): Promise<Float32Array> {
+  const remote = await serverMatte(source, region, outW, outH);
+  if (remote) return remote;
   const ort = await loadOrt();
-  const model = await session("matte");
+  const model = await session("matte", progress);
   const short = Math.min(region.w, region.h);
   const long = Math.max(region.w, region.h);
   const scale = Math.min(512 / short, 1024 / long);
@@ -363,7 +408,8 @@ function personBox(map: Logits, W: number, H: number): Box | null {
  */
 export async function analyze(uri: string, progress?: Progress): Promise<Parsed | null> {
   if (!visionAvailable()) return null;
-  await Promise.all([session("matte", progress), session("seg", progress)]);
+  // With a cutout service only the clothes parser loads here; MODNet loads if the service fails.
+  await Promise.all(CUTOUT_URL ? [session("seg", progress)] : [session("matte", progress), session("seg", progress)]);
   const image = await loadImage(uri);
   const W = image.naturalWidth;
   const H = image.naturalHeight;
@@ -406,8 +452,8 @@ export async function analyze(uri: string, progress?: Progress): Promise<Parsed 
   wctx.drawImage(image, tight.x, tight.y, tight.w, tight.h, 0, 0, cw, ch);
   const rgba = wctx.getImageData(0, 0, cw, ch);
 
-  progress?.("Cutting out the pieces");
-  const matte = await matteOf(image, tight, cw, ch);
+  progress?.(CUTOUT_URL ? "Cutting out on the server" : "Cutting out the pieces");
+  const matte = await matteOf(image, tight, cw, ch, progress);
 
   // 4. Both readings, resampled to the work canvas: label and foreground probability per pixel.
   const labels = new Uint8Array(cw * ch);
