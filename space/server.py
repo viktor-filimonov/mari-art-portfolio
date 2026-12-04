@@ -10,10 +10,10 @@ POST /api/matte   body: an image (JPEG or PNG)
 POST /api/studio?kind=skirt&color=black
                   body: the outfit photo
                   reply: a PNG with transparency: that garment alone, redrawn as a
-                  studio shot by the GPU Space (FLUX.2-klein + try-off LoRA), then
+                  studio shot by the GPU Space (space-gpu/app.py), then
                   cut from its white background with BiRefNet
 POST /api/tryon   JSON {person, top, bottom?, top_name, bottom_name?}, images as
-                  data URLs: the person redrawn wearing the pieces (try-on LoRA),
+                  data URLs: the person redrawn wearing the pieces (GPU Space),
                   cut out with BiRefNet; a PNG with transparency
 GET  /api/health  reply: {"ok": true, ...}
 """
@@ -118,7 +118,8 @@ def gpu_client():
             from gradio_client import Client
 
             key = "token" if "token" in inspect.signature(Client).parameters else "hf_token"
-            _gpu = Client(GPU_SPACE, **{key: HF_TOKEN}, verbose=False)
+            # With HF_TOKEN the calls count against the owner's ZeroGPU quota; without it, as anonymous.
+            _gpu = Client(GPU_SPACE, **({key: HF_TOKEN} if HF_TOKEN else {}), verbose=False)
         return _gpu
 
 
@@ -154,11 +155,6 @@ def cut_out(shot: Image.Image) -> Image.Image:
 def tryon(person: Image.Image, top: Image.Image, bottom: Image.Image | None, top_name: str, bottom_name: str) -> Image.Image:
     from gradio_client import handle_file
 
-    if bottom is not None:
-        wear = f"{top_name} and {bottom_name} as shown in the reference images"
-    else:
-        wear = f"{top_name} as shown in the reference image"
-    prompt = f"TRYON the person in the first image, standing. Replace the outfit with {wear}. Keep the face, hair, pose and shoes. The final image is a full body shot."
     with tempfile.TemporaryDirectory() as folder:
         paths = []
         for name, image in (("person", person), ("top", top), ("bottom", bottom)):
@@ -170,7 +166,7 @@ def tryon(person: Image.Image, top: Image.Image, bottom: Image.Image | None, top
             picture.thumbnail((1024, 1024))
             picture.save(path, "JPEG", quality=92)
             paths.append(handle_file(path))
-        result = gpu_client().predict(*paths, prompt, 28, 2.5, 0, api_name="/tryon")
+        result = gpu_client().predict(*paths, top_name, bottom_name, 0, api_name="/tryon")
     return cut_out(Image.open(result_path(result)))
 
 
@@ -224,7 +220,7 @@ def studio(image: Image.Image, kind: str, color: str) -> Image.Image:
     photo.thumbnail((1024, 1024))
     with tempfile.NamedTemporaryFile(suffix=".jpg") as source:
         photo.save(source.name, "JPEG", quality=92)
-        result = gpu_client().predict(handle_file(source.name), garment, 28, 5.0, 0, api_name="/tryoff")
+        result = gpu_client().predict(handle_file(source.name), garment, 0, api_name="/tryoff")
     return cut_out(Image.open(result_path(result)))
 
 

@@ -28,7 +28,8 @@ GPU_FILES = ["app.py", "requirements.txt", "README.md"]
 
 
 def deploy_gpu(api: HfApi, space: str) -> None:
-    """The generative Space: Gradio on ZeroGPU. It reads the gated base model with its HF_TOKEN secret."""
+    """The generative Space: Gradio on ZeroGPU (Qwen-Image-Edit-2511 by default; see space-gpu/app.py)."""
+    # Private: the wardrobe server calls it with its HF_TOKEN secret, which also bills the owner's ZeroGPU quota.
     api.create_repo(space, repo_type="space", space_sdk="gradio", space_hardware="zero-a10g", private=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as stage:
         for name in GPU_FILES:
