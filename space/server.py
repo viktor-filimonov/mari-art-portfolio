@@ -153,9 +153,46 @@ def result_path(result) -> str:
     return result if isinstance(result, str) else (result.get("path") if isinstance(result, dict) else result[0])
 
 
+def despeckled(alpha: Image.Image, keep: float = 0.03) -> Image.Image:
+    """The matte without the loose specks it leaves around a drawing: on a small copy, every
+    connected patch smaller than `keep` of the largest one is dropped."""
+    side = 256
+    small = alpha.resize((side, max(1, round(side * alpha.height / alpha.width))), Image.BILINEAR)
+    solid = np.asarray(small) > 40
+    h, w = solid.shape
+    label = np.zeros((h, w), np.int32)
+    sizes = [0]
+    for y0 in range(h):
+        for x0 in range(w):
+            if not solid[y0, x0] or label[y0, x0]:
+                continue
+            sizes.append(0)
+            current = len(sizes) - 1
+            stack = [(y0, x0)]
+            label[y0, x0] = current
+            while stack:
+                y, x = stack.pop()
+                sizes[current] += 1
+                for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                    if 0 <= ny < h and 0 <= nx < w and solid[ny, nx] and not label[ny, nx]:
+                        label[ny, nx] = current
+                        stack.append((ny, nx))
+    if len(sizes) <= 2:
+        return alpha
+    largest = max(sizes)
+    kept = np.array([size >= keep * largest for size in sizes])
+    kept[0] = False
+    mask = Image.fromarray((kept[label] * 255).astype(np.uint8), "L").resize(alpha.size, Image.BILINEAR)
+    # Grow the kept area a little so soft edges of the piece itself survive.
+    from PIL import ImageFilter
+
+    mask = mask.filter(ImageFilter.MaxFilter(9))
+    return Image.fromarray((np.asarray(alpha, np.float32) * (np.asarray(mask, np.float32) / 255)).astype(np.uint8), "L")
+
+
 def cut_out(shot: Image.Image, trim: bool = True) -> Image.Image:
     with _run_lock:
-        alpha = matte(shot)
+        alpha = despeckled(matte(shot))
     rgba = shot.convert("RGB")
     rgba.putalpha(alpha)
     return trimmed(rgba) if trim else rgba

@@ -136,7 +136,7 @@ def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
         f"Redraw only the {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details, "
         "and the true look of its fabric: knit, cotton and wool stay matte with no highlights; satin and silk are smooth, "
         "with few soft folds and only a gentle sheen, never crumpled or foil-like. "
-        f"The {garment} alone, centred, on a plain white background: no other clothes, shoes or bags, no person, no text.",
+        f"The {garment} alone, centred, on a plain white background: no other clothes, shoes or bags, no person, no text, no logos or lettering anywhere.",
         shot.width,
         shot.height,
         seed,
