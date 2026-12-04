@@ -59,14 +59,14 @@ export function ReviewScreen() {
         {draft.beautified ? (
           <>
             <Chip label="Cutout" active={draft.showing === "crop"} onPress={() => updateDraft(draft.id, { showing: "crop" })} />
-            <Chip label="Studio" active={draft.showing === "studio"} onPress={() => updateDraft(draft.id, { showing: "studio" })} />
+            <Chip label="Drawn" active={draft.showing === "studio"} onPress={() => updateDraft(draft.id, { showing: "studio" })} />
             <Chip
-              label="Undo studio"
-              onPress={() => updateDraft(draft.id, { showing: "crop", beautified: false, notice: undefined })}
+              label="Draw again"
+              onPress={() => (busy ? undefined : void beautifyDraft(draft.id))}
             />
           </>
         ) : (
-          <Chip label="Make a studio shot" onPress={() => (busy ? undefined : void beautifyDraft(draft.id))} />
+          <Chip label="Draw it" onPress={() => (busy ? undefined : void beautifyDraft(draft.id))} />
         )}
       </ScrollView>
       {busy ? <Working label={progress || "Working"} /> : null}

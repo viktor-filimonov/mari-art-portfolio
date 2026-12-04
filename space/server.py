@@ -15,6 +15,10 @@ POST /api/studio?kind=skirt&color=black
 POST /api/tryon   JSON {person, top, bottom?, top_name, bottom_name?}, images as
                   data URLs: the person redrawn wearing the pieces (GPU Space),
                   cut out with BiRefNet; a PNG with transparency
+POST /api/avatar  body: a photo or cutout of the person
+                  reply: a PNG with transparency, the same size as the photo: the
+                  person redrawn as the app's illustrated figure in plain basics
+Studio and try-on take style=illustrated (the default) or style=photo.
 GET  /api/health  reply: {"ok": true, ...}
 """
 
@@ -52,6 +56,8 @@ GPU_SPACE = os.environ.get("GPU_SPACE", "vfilimonov/wardrobe-gpu")
 HF_TOKEN = os.environ.get("HF_TOKEN")
 # Garment words the try-off LoRA understands, by the app's piece kind.
 NOUNS = {"top": "top", "skirt": "skirt", "pants": "pants", "dress": "dress", "shoes": "pair of shoes", "bag": "handbag"}
+
+STYLES = ("illustrated", "photo")
 
 _session = None
 _gpu = None
@@ -144,15 +150,40 @@ def result_path(result) -> str:
     return result if isinstance(result, str) else (result.get("path") if isinstance(result, dict) else result[0])
 
 
-def cut_out(shot: Image.Image) -> Image.Image:
+def cut_out(shot: Image.Image, trim: bool = True) -> Image.Image:
     with _run_lock:
         alpha = matte(shot)
     rgba = shot.convert("RGB")
     rgba.putalpha(alpha)
-    return trimmed(rgba)
+    return trimmed(rgba) if trim else rgba
 
 
-def tryon(person: Image.Image, top: Image.Image, bottom: Image.Image | None, top_name: str, bottom_name: str) -> Image.Image:
+def style_of(value: str | None) -> str:
+    return value if value in STYLES else "illustrated"
+
+
+def figure(person: Image.Image) -> Image.Image:
+    """The person redrawn as the app's figure, at the photo's own size so the app's slots still fit."""
+    from gradio_client import handle_file
+
+    size = person.size
+    picture = on_white(person)
+    picture.thumbnail((1024, 1024))
+    with tempfile.NamedTemporaryFile(suffix=".jpg") as source:
+        picture.save(source.name, "JPEG", quality=92)
+        result = gpu_client().predict(handle_file(source.name), 0, api_name="/avatar")
+    drawn = Image.open(result_path(result)).convert("RGB").resize(size, Image.LANCZOS)
+    return cut_out(drawn, trim=False)
+
+
+def tryon(
+    person: Image.Image,
+    top: Image.Image,
+    bottom: Image.Image | None,
+    top_name: str,
+    bottom_name: str,
+    style: str = "illustrated",
+) -> Image.Image:
     from gradio_client import handle_file
 
     with tempfile.TemporaryDirectory() as folder:
@@ -166,7 +197,7 @@ def tryon(person: Image.Image, top: Image.Image, bottom: Image.Image | None, top
             picture.thumbnail((1024, 1024))
             picture.save(path, "JPEG", quality=92)
             paths.append(handle_file(path))
-        result = gpu_client().predict(*paths, top_name, bottom_name, 0, api_name="/tryon")
+        result = gpu_client().predict(*paths, top_name, bottom_name, 0, style, api_name="/tryon")
     return cut_out(Image.open(result_path(result)))
 
 
@@ -197,7 +228,13 @@ async def tryon_route(request: Request) -> Response:
     started = time.time()
     try:
         out = await run_in_threadpool(
-            tryon, person, top, bottom, plain(data.get("top_name")) or "the top", plain(data.get("bottom_name")) or "the bottom"
+            tryon,
+            person,
+            top,
+            bottom,
+            plain(data.get("top_name")) or "the top",
+            plain(data.get("bottom_name")) or "the bottom",
+            style_of(data.get("style")),
         )
     except Exception as error:
         print("tryon failed:", repr(error)[:500], flush=True)
@@ -211,7 +248,7 @@ async def tryon_route(request: Request) -> Response:
     )
 
 
-def studio(image: Image.Image, kind: str, color: str) -> Image.Image:
+def studio(image: Image.Image, kind: str, color: str, style: str = "illustrated", seed: int = 0) -> Image.Image:
     from gradio_client import handle_file
 
     noun = NOUNS.get(kind, "outfit")
@@ -220,7 +257,7 @@ def studio(image: Image.Image, kind: str, color: str) -> Image.Image:
     photo.thumbnail((1024, 1024))
     with tempfile.NamedTemporaryFile(suffix=".jpg") as source:
         photo.save(source.name, "JPEG", quality=92)
-        result = gpu_client().predict(handle_file(source.name), garment, 0, api_name="/tryoff")
+        result = gpu_client().predict(handle_file(source.name), garment, seed, style, api_name="/tryoff")
     return cut_out(Image.open(result_path(result)))
 
 
@@ -237,7 +274,8 @@ async def studio_route(request: Request) -> Response:
     color = "".join(ch for ch in request.query_params.get("color", "") if ch.isalpha())[:20].lower()
     started = time.time()
     try:
-        out = await run_in_threadpool(studio, image, kind, color)
+        seed = int(request.query_params.get("seed", "0")) if request.query_params.get("seed", "0").isdigit() else 0
+        out = await run_in_threadpool(studio, image, kind, color, style_of(request.query_params.get("style")), seed % 2**31)
     except Exception as error:
         print("studio failed:", repr(error)[:500], flush=True)
         return JSONResponse({"error": "the studio step failed", "detail": str(error)[:300]}, status_code=502)
@@ -247,6 +285,30 @@ async def studio_route(request: Request) -> Response:
         buffer.getvalue(),
         media_type="image/png",
         headers={"X-Studio-Seconds": f"{time.time() - started:.1f}", "Cache-Control": "no-store"},
+    )
+
+
+async def avatar_route(request: Request) -> Response:
+    body = await request.body()
+    if not body or len(body) > MAX_BYTES:
+        return JSONResponse({"error": "send one image up to 12 MB"}, status_code=400)
+    try:
+        image = Image.open(io.BytesIO(body))
+        image.load()
+    except Exception:
+        return JSONResponse({"error": "not an image"}, status_code=400)
+    started = time.time()
+    try:
+        out = await run_in_threadpool(figure, image)
+    except Exception as error:
+        print("avatar failed:", repr(error)[:500], flush=True)
+        return JSONResponse({"error": "the figure step failed", "detail": str(error)[:300]}, status_code=502)
+    buffer = io.BytesIO()
+    out.save(buffer, "PNG")
+    return Response(
+        buffer.getvalue(),
+        media_type="image/png",
+        headers={"X-Avatar-Seconds": f"{time.time() - started:.1f}", "Cache-Control": "no-store"},
     )
 
 
@@ -283,11 +345,28 @@ def self_test() -> None:
 
         top, top_color = item("top")
         bottom, bottom_color = item("bottom")
+        drawn: dict[str, Image.Image] = {}
+
+        def keep(name: str, image: Image.Image) -> Image.Image:
+            drawn[name] = image
+            return image
+
         jobs = [
-            ("studio-dress-from-figure", lambda: studio(on_white(avatar), "dress", "beige")),
-            ("studio-top-from-cutout", lambda: studio(on_white(top), "top", top_color)),
-            ("studio-skirt-from-cutout", lambda: studio(on_white(bottom), "skirt", bottom_color)),
-            ("tryon-top-and-skirt", lambda: tryon(avatar, top, bottom, f"{top_color} top", f"{bottom_color} skirt")),
+            ("figure", lambda: keep("figure", figure(avatar))),
+            ("drawn-top", lambda: keep("top", studio(on_white(top), "top", top_color))),
+            ("drawn-skirt", lambda: keep("skirt", studio(on_white(bottom), "skirt", bottom_color))),
+            (
+                "drawn-figure-dressed",
+                lambda: tryon(
+                    drawn.get("figure", avatar),
+                    drawn.get("top", top),
+                    drawn.get("skirt", bottom),
+                    f"{top_color} top",
+                    f"{bottom_color} skirt",
+                ),
+            ),
+            ("photo-top", lambda: studio(on_white(top), "top", top_color, "photo")),
+            ("photo-tryon", lambda: tryon(avatar, top, bottom, f"{top_color} top", f"{bottom_color} skirt", "photo")),
         ]
     except Exception as error:
         print("SELFTEST-ERROR setup", repr(error)[:300], flush=True)
@@ -321,6 +400,7 @@ routes = [
     Route("/api/matte", matte_route, methods=["POST"]),
     Route("/api/studio", studio_route, methods=["POST"]),
     Route("/api/tryon", tryon_route, methods=["POST"]),
+    Route("/api/avatar", avatar_route, methods=["POST"]),
     Route("/api/health", health, methods=["GET"]),
 ]
 if os.path.isdir(STATIC):
@@ -328,6 +408,6 @@ if os.path.isdir(STATIC):
 
 app = Starlette(
     routes=routes,
-    middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], expose_headers=["X-Matte-Seconds", "X-Studio-Seconds", "X-Tryon-Seconds"])],
+    middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], expose_headers=["X-Matte-Seconds", "X-Studio-Seconds", "X-Tryon-Seconds", "X-Avatar-Seconds"])],
     lifespan=lifespan,
 )

@@ -17,7 +17,8 @@ export type IconName =
   | "bookmark"
   | "sun"
   | "image"
-  | "chevron";
+  | "chevron"
+  | "pen";
 
 /** Thin outline icons on a 24 px grid. */
 export function Icon({ name, size = 22, color = theme.ink }: { name: IconName; size?: number; color?: string }) {
@@ -25,6 +26,7 @@ export function Icon({ name, size = 22, color = theme.ink }: { name: IconName; s
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       {name === "back" ? <Path d="M14.5 5.5L8 12l6.5 6.5" {...line} /> : null}
+      {name === "pen" ? <Path d="M4.5 19.5l1-4.2L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.7 18.5zM14 7l3 3" {...line} /> : null}
       {name === "chevron" ? <Path d="M9.5 6l6 6-6 6" {...line} /> : null}
       {name === "close" ? <Path d="M6.5 6.5l11 11M17.5 6.5l-11 11" {...line} /> : null}
       {name === "plus" ? <Path d="M12 5v14M5 12h14" {...line} /> : null}

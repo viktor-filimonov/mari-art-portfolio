@@ -81,6 +81,13 @@ export type Avatar = {
   /** Pixel size of the cutout and where each kind of piece sits on it (0..1). */
   size?: { w: number; h: number };
   slots?: Slots;
+  /** True when cutoutUri is the illustrated figure drawn by the server. */
+  drawn?: boolean;
+  /** The figure drawn by the server, kept to switch back to it. */
+  drawnUri?: string;
+  /** The photo cutout and its toned-down base, kept to switch back to them. */
+  photoUri?: string;
+  photoBaseUri?: string;
 };
 
 export type Box = { x: number; y: number; w: number; h: number };

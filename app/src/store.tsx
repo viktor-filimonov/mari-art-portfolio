@@ -5,7 +5,7 @@ import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
 import { loadSeed } from "./seed";
 import type { Avatar, Draft, Item, Outfit, Photo, ScreenName, Tag } from "./types";
-import { analyze, studioPlate, studioShot, visionAvailable } from "./vision";
+import { analyze, drawFigure, serverAvailable, studioPlate, studioShot, visionAvailable } from "./vision";
 
 const topFile = require("../assets/closet/01-top.png") as number;
 const skirtFile = require("../assets/closet/02-skirt.png") as number;
@@ -84,6 +84,10 @@ type Store = {
   setWearNext: (ids: string[]) => void;
   saveOutfit: (input: { itemIds: string[]; wornDate: string; occasion: string; photoUri?: string; avatarId?: string }) => void;
   saveAvatar: (uri: string) => Promise<void>;
+  /** Redraw the current figure as the illustrated one (server only). */
+  drawAvatar: () => Promise<void>;
+  /** Show the drawn figure or the photo cutout. */
+  showDrawnFigure: (drawn: boolean) => void;
   adapter: ReturnType<typeof createAdapter>;
 };
 
@@ -193,6 +197,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setBusy(false);
       setProgress("");
     }
+    // Then each piece is redrawn in the app's illustrated look, one at a time.
+    if (serverAvailable()) await drawDrafts(nextDrafts);
+  };
+
+  const drawDrafts = async (list: Draft[]) => {
+    const todo = list.filter((draft) => draft.sourceUri && draft.kind);
+    if (!todo.length) return;
+    setBusy(true);
+    try {
+      for (const [at, draft] of todo.entries()) {
+        setProgress(todo.length > 1 ? `Drawing your pieces, ${at + 1} of ${todo.length}` : "Drawing your piece, about half a minute");
+        const shot = await studioShot(draft.sourceUri!, draft.kind!, draft.colors[0]);
+        if (shot) {
+          updateDraft(draft.id, { cropUri: shot, thumbUri: shot, beautified: true, showing: "studio", notice: undefined });
+        }
+      }
+    } finally {
+      setBusy(false);
+      setProgress("");
+    }
   };
 
   const updateDraft = (id: string, patch: Partial<Draft>) => {
@@ -205,9 +229,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let shot: string | null = null;
     if (draft.sourceUri && draft.kind) {
       setBusy(true);
-      setProgress("Drawing a studio shot, about half a minute");
+      setProgress("Drawing this piece, about half a minute");
       try {
-        shot = await studioShot(draft.sourceUri, draft.kind, draft.colors[0]);
+        // A second go asks for a different drawing.
+        const seed = draft.beautified ? Math.floor(Math.random() * 1e9) + 1 : 0;
+        shot = await studioShot(draft.sourceUri, draft.kind, draft.colors[0], "illustrated", seed);
       } finally {
         setBusy(false);
         setProgress("");
@@ -225,6 +251,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     updateDraft(id, {
       cropUri: result.uri,
+      thumbUri: result.engine === "studio" ? result.uri : draft.thumbUri,
       beautified: true,
       showing: "studio",
       notice: result.engine === "local-plate" ? "Clean plate, made on this device" : undefined,
@@ -243,7 +270,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       season: draft.season,
       formality: draft.formality,
       cropUri: draft.showing === "studio" ? draft.cropUri : draft.originalCropUri,
-      thumbUri: draft.showing === "studio" ? draft.cropUri : draft.thumbUri,
+      thumbUri: draft.showing === "studio" ? draft.cropUri : draft.originalCropUri,
       fit: draft.fit,
       kind: draft.kind,
       sourcePhotoId: draft.sourcePhotoId,
@@ -300,14 +327,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const resized = await resizeLongEdge(uri, 0, 0);
       const parsed = visionAvailable() ? await analyze(resized, setProgress).catch(() => null) : null;
       if (parsed) {
+        let drawn: string | null = null;
+        if (serverAvailable()) {
+          setProgress("Drawing your figure, about a minute");
+          drawn = await drawFigure(parsed.person.uri);
+        }
         setAvatar({
           id: uid("avatar"),
           ownerId,
-          cutoutUri: parsed.person.uri,
-          baseUri: parsed.person.baseUri,
+          cutoutUri: drawn ?? parsed.person.uri,
+          baseUri: drawn ?? parsed.person.baseUri,
           createdAt: new Date().toISOString(),
           size: { w: parsed.person.width, h: parsed.person.height },
           slots: parsed.slots,
+          drawn: Boolean(drawn),
+          drawnUri: drawn ?? undefined,
+          photoUri: parsed.person.uri,
+          photoBaseUri: parsed.person.baseUri,
         });
       } else {
         const cut = await adapter.cutout(resized);
@@ -324,6 +360,48 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setBusy(false);
       setProgress("");
     }
+  };
+
+  const drawAvatar = async () => {
+    if (!avatar) return;
+    if (avatar.drawnUri) {
+      showDrawnFigure(true);
+      return;
+    }
+    const photoUri = avatar.photoUri ?? avatar.cutoutUri;
+    setBusy(true);
+    setProgress("Drawing your figure, about a minute");
+    try {
+      const drawn = await drawFigure(photoUri);
+      if (!drawn) return;
+      setAvatar((current) =>
+        current
+          ? {
+              ...current,
+              cutoutUri: drawn,
+              baseUri: drawn,
+              drawn: true,
+              drawnUri: drawn,
+              photoUri,
+              photoBaseUri: current.photoBaseUri ?? current.baseUri,
+            }
+          : current,
+      );
+    } finally {
+      setBusy(false);
+      setProgress("");
+    }
+  };
+
+  const showDrawnFigure = (drawn: boolean) => {
+    setAvatar((current) => {
+      if (!current) return current;
+      if (drawn && current.drawnUri) return { ...current, cutoutUri: current.drawnUri, baseUri: current.drawnUri, drawn: true };
+      if (!drawn && current.photoUri) {
+        return { ...current, cutoutUri: current.photoUri, baseUri: current.photoBaseUri ?? current.photoUri, drawn: false };
+      }
+      return current;
+    });
   };
 
   const value: Store = {
@@ -347,6 +425,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setWearNext,
     saveOutfit,
     saveAvatar,
+    drawAvatar,
+    showDrawnFigure,
     adapter,
   };
 

@@ -79,6 +79,13 @@ else:
 pipe.to("cuda")
 print(f"Loaded backend: {BACKEND}", flush=True)
 
+# One look for everything the app draws: the figure, each piece, the figure dressed.
+STYLE = (
+    "a refined modern fashion illustration: crisp thin ink outlines, flat matte gouache colours "
+    "with soft cel shading, subtle paper grain, minimal elegant detail, like a high-end fashion lookbook sketch"
+)
+STYLES = ("illustrated", "photo")
+
 NEGATIVE = "low quality, blurry, distorted, extra limbs, text, watermark, person, mannequin head, hands"
 
 
@@ -102,9 +109,35 @@ def clean(text: str, fallback: str) -> str:
     return text or fallback
 
 
-@spaces.GPU(duration=90, size="xlarge")
-def tryoff(image: Image.Image, garment: str, seed: int = 0) -> Image.Image:
-    """Studio shot of one garment taken off the person in `image`."""
+def edit(images: list[Image.Image], prompt: str, width: int, height: int, seed, negative: str = NEGATIVE) -> Image.Image:
+    """One Qwen edit with the Lightning LoRA alone."""
+    pipe.set_adapters(["lightning"], adapter_weights=[1.0])
+    return pipe(
+        image=images,
+        prompt=prompt,
+        negative_prompt=negative,
+        width=width,
+        height=height,
+        num_inference_steps=8,
+        true_cfg_scale=1.0,
+        generator=generator(seed),
+    ).images[0]
+
+
+def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
+    return edit(
+        [shot],
+        f"Redraw this {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details. "
+        "The garment alone, centred, on a plain white background, no person, no text.",
+        shot.width,
+        shot.height,
+        seed,
+    )
+
+
+@spaces.GPU(duration=120, size="xlarge")
+def tryoff(image: Image.Image, garment: str, seed: int = 0, style: str = "photo") -> Image.Image:
+    """One garment taken off the person in `image`: a studio shot, or drawn in the app's style."""
     if image is None:
         raise gr.Error("Send a photo.")
     garment = clean(garment, "outfit")
@@ -123,7 +156,7 @@ def tryoff(image: Image.Image, garment: str, seed: int = 0) -> Image.Image:
             generator=generator(seed),
         ).images[0]
     pipe.set_adapters(["lightning", "extract"], adapter_weights=[1.0, 1.0])
-    return pipe(
+    shot = pipe(
         image=[fit(image)],
         prompt=(
             f"Extract the clothing and create a flat mockup. Show only the {garment}, "
@@ -136,6 +169,29 @@ def tryoff(image: Image.Image, garment: str, seed: int = 0) -> Image.Image:
         true_cfg_scale=1.0,
         generator=generator(seed),
     ).images[0]
+    return illustrate_piece(shot, garment, seed) if style == "illustrated" else shot
+
+
+@spaces.GPU(duration=90, size="xlarge")
+def avatar(person: Image.Image, seed: int = 0) -> Image.Image:
+    """The person redrawn as the app's figure: same pose and build, in plain basics, ready to dress."""
+    if person is None:
+        raise gr.Error("Send a photo of a person.")
+    if BACKEND == "klein":
+        raise gr.Error("The figure step needs the qwen backend.")
+    person = fit(person)
+    return edit(
+        [person],
+        f"Redraw the person in image 1 as {STYLE}. Keep exactly the same pose, body proportions, "
+        "position and framing, full body from head to feet. Keep their hairstyle, hair colour, skin tone "
+        "and face shape, with a simplified, pretty, calm face. Dress them in a plain fitted cream tank top, "
+        "plain fitted cream shorts and simple nude ballet flats, nothing else, so clothes can be layered on later. "
+        "Plain white background, no text.",
+        person.width,
+        person.height,
+        seed,
+        "low quality, blurry, distorted, extra limbs, extra fingers, text, watermark, photo, realistic skin texture",
+    )
 
 
 @spaces.GPU(duration=100, size="xlarge")
@@ -146,6 +202,7 @@ def tryon(
     top_name: str,
     bottom_name: str,
     seed: int = 0,
+    style: str = "photo",
 ) -> Image.Image:
     """The person wearing the top and the bottom, or a dress (as the top) with no bottom."""
     if person is None or top is None:
@@ -169,21 +226,20 @@ def tryon(
             guidance_scale=2.5,
             generator=generator(seed),
         ).images[0]
-    pipe.set_adapters(["lightning"], adapter_weights=[1.0])
-    return pipe(
-        image=images,
-        prompt=(
+    if style == "illustrated":
+        prompt = (
+            f"The illustrated figure in image 1 now wears {wear}, replacing the plain top and shorts. "
+            "Copy each garment's shape, colour, pattern and details, and let it drape naturally on the body. "
+            f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "
+            "Full body, plain white background, no text."
+        )
+    else:
+        prompt = (
             f"The person in image 1 now wears {wear}, replacing their clothes. "
             "Keep the person's face, hair, body shape, pose, shoes and accessories exactly the same. "
             "Full body, plain white background."
-        ),
-        negative_prompt="low quality, blurry, distorted, extra limbs, text, watermark",
-        width=person.width,
-        height=person.height,
-        num_inference_steps=8,
-        true_cfg_scale=1.0,
-        generator=generator(seed),
-    ).images[0]
+        )
+    return edit(images, prompt, person.width, person.height, seed, "low quality, blurry, distorted, extra limbs, text, watermark")
 
 
 with gr.Blocks(title="Wardrobe GPU") as demo:
@@ -194,7 +250,14 @@ with gr.Blocks(title="Wardrobe GPU") as demo:
             off_out = gr.Image(type="pil", label="Garment")
         off_name = gr.Textbox(value="black sweater", label="Garment")
         off_seed = gr.Number(value=0, precision=0, label="Seed (-1 random)")
-        gr.Button("Extract").click(tryoff, [off_in, off_name, off_seed], off_out, api_name="tryoff")
+        off_style = gr.Dropdown(list(STYLES), value="illustrated", label="Style")
+        gr.Button("Extract").click(tryoff, [off_in, off_name, off_seed, off_style], off_out, api_name="tryoff")
+    with gr.Tab("Figure"):
+        with gr.Row():
+            fig_in = gr.Image(type="pil", label="Person")
+            fig_out = gr.Image(type="pil", label="Figure")
+        fig_seed = gr.Number(value=0, precision=0, label="Seed (-1 random)")
+        gr.Button("Draw").click(avatar, [fig_in, fig_seed], fig_out, api_name="avatar")
     with gr.Tab("Try-on"):
         with gr.Row():
             on_person = gr.Image(type="pil", label="Person")
@@ -205,8 +268,9 @@ with gr.Blocks(title="Wardrobe GPU") as demo:
             on_top_name = gr.Textbox(value="black sweater", label="Top")
             on_bottom_name = gr.Textbox(value="black skirt", label="Bottom")
             on_seed = gr.Number(value=0, precision=0, label="Seed (-1 random)")
+            on_style = gr.Dropdown(list(STYLES), value="illustrated", label="Style")
         gr.Button("Try on").click(
-            tryon, [on_person, on_top, on_bottom, on_top_name, on_bottom_name, on_seed], on_out, api_name="tryon"
+            tryon, [on_person, on_top, on_bottom, on_top_name, on_bottom_name, on_seed, on_style], on_out, api_name="tryon"
         )
 
 demo.queue(max_size=8).launch()

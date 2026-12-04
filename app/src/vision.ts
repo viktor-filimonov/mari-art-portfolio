@@ -16,7 +16,13 @@ export async function analyze(_uri: string, _progress?: Progress): Promise<Parse
 }
 
 /** A garment redrawn as a studio shot by the server's generative step. */
-export async function studioShot(_photoUri: string, _kind: string, _color: string): Promise<string | null> {
+export async function studioShot(
+  _photoUri: string,
+  _kind: string,
+  _color: string,
+  _style?: DrawStyle,
+  _seed?: number,
+): Promise<string | null> {
   return null;
 }
 
@@ -26,7 +32,18 @@ export function serverAvailable(): boolean {
 
 export type LookPiece = { uri: string; name: string };
 
-export async function renderLook(_personUri: string, _top: LookPiece, _bottom?: LookPiece): Promise<string | null> {
+export type DrawStyle = "illustrated" | "photo";
+
+export async function drawFigure(_cutoutUri: string): Promise<string | null> {
+  return null;
+}
+
+export async function renderLook(
+  _personUri: string,
+  _top: LookPiece,
+  _bottom?: LookPiece,
+  _style?: DrawStyle,
+): Promise<string | null> {
   return null;
 }
 

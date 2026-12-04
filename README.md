@@ -57,14 +57,17 @@ The Dockerfile downloads the models and the WASM runtime at build time, so the S
 
 The server sharpens the figure on the podium. It barely changes the item cards: their shape comes from the clothes parser, and creases and covered parts stay until a generative step redraws them.
 
-### Studio shots and drawn try-on (GPU Space)
+### The drawn look: figure, pieces and try-on (GPU Space)
 
 `space-gpu/` is a private Gradio Space on ZeroGPU (included with Hugging Face PRO). By default it runs Qwen-Image-Edit-2511 (Apache-2.0, not gated) with the Lightning 8-step LoRA and the QIE-2511-Extract-Outfit LoRA; `BACKEND=klein` switches to FLUX.2-klein-base-9B with fal.ai's try-off and try-on LoRAs (gated, non-commercial licence). The wardrobe server calls it with `gradio_client`:
 
-- `POST /api/studio?kind=&color=` (outfit photo in): that garment redrawn as a clean studio shot, then cut out with BiRefNet. Used by "Make a studio shot" on Review.
-- `POST /api/tryon` (JSON with data URLs: person, top, bottom or a dress alone): the figure redrawn wearing them. Used by "Draw me in this look" on Try on, next to the collage.
+Everything is drawn in one look (the `STYLE` prompt in `space-gpu/app.py`: a fashion-lookbook illustration with thin ink lines and flat gouache colour), so the figure and the pieces belong together. `style=photo` gives the photographic version instead.
 
-The wardrobe Space needs a read token as its `HF_TOKEN` secret to call the private GPU Space (the calls then count against the owner's ZeroGPU quota). `python3 space/deploy.py --gpu` pushes both. Setting the variable `SELFTEST=1` on the wardrobe Space makes it run both steps on the shipped closet at startup and print small previews in its log.
+- `POST /api/avatar` (the person's cutout in): the person redrawn as the app's figure, same pose and framing, in a plain cream tank top and shorts so pieces can go on top; same pixel size as the cutout, so the collage slots still fit. Runs when a figure is made, and from "Draw my figure" on Try on for an existing one. "Drawn figure" / "Photo figure" switches between the two.
+- `POST /api/studio?kind=&color=&style=&seed=` (outfit photo in): that garment taken off the person and drawn alone, then cut out with BiRefNet. Runs on every scanned piece as soon as Review opens; "Cutout" / "Drawn" / "Draw again" on Review.
+- `POST /api/tryon` (JSON with data URLs: person, top, bottom or a dress alone, style): the figure redrawn wearing them. Used by "Draw me in this look" on Try on, next to the collage.
+
+The wardrobe Space needs a read token as its `HF_TOKEN` secret to call the private GPU Space (the calls then count against the owner's ZeroGPU quota). `python3 space/deploy.py --gpu` pushes both. Setting the variable `SELFTEST=1` on the wardrobe Space makes it run both steps on the shipped closet at startup and print small previews in its log (figure, drawn pieces, the drawn figure dressed, and the photographic versions).
 
 ### Shipping your own closet
 

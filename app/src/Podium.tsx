@@ -166,7 +166,7 @@ export function Podium({
         {ordered.map((item) => (
           <Image
             key={item.id}
-            source={{ uri: item.cropUri }}
+            source={{ uri: item.fit && item.beautified ? item.originalCropUri : item.cropUri }}
             style={[styles.worn, frameFor(item, FIGURE_H, avatar)]}
             resizeMode="contain"
           />

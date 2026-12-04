@@ -27,7 +27,8 @@ const slots: { label: string; icon: IconName; holds: Category[] }[] = [
 ];
 
 export function TryOnScreen() {
-  const { items, avatar, adapter, saveOutfit, setScreen, wearNext, setWearNext } = useStore();
+  const { items, avatar, adapter, saveOutfit, setScreen, wearNext, setWearNext, drawAvatar, showDrawnFigure, busy, progress } =
+    useStore();
   const { width, height } = useWindowDimensions();
   const wide = width >= 980;
   const [category, setCategory] = useState<Category | "all">("all");
@@ -67,12 +68,15 @@ export function TryOnScreen() {
     return hay.includes(query.trim().toLowerCase());
   });
 
-  const lookKey = worn.map((item) => item.id).sort().join("+");
+  // A drawn look belongs to the figure it was drawn on.
+  const lookKey = `${avatar?.cutoutUri.length ?? 0}:${worn.map((item) => item.id).sort().join("+")}`;
   const renderedNow = rendered && rendered.key === lookKey && showRender ? rendered.uri : undefined;
   const dress = worn.find((item) => item.category === "dress");
   const upper = dress ?? worn.find((item) => item.category === "top" || item.category === "outerwear");
   const lower = dress ? undefined : worn.find((item) => item.category === "bottom");
-  const canRender = serverAvailable() && Boolean(avatar) && Boolean(upper);
+  const canRender = serverAvailable() && Boolean(avatar) && Boolean(upper) && !busy;
+  const canDrawFigure = serverAvailable() && Boolean(avatar) && !avatar?.drawn && !busy;
+  const canSwitchFigure = Boolean(avatar?.drawnUri && avatar?.photoUri);
   const pieceName = (item: Item) => `${colorLabel[item.colors[0]]} ${item.kind ?? categoryLabel[item.category]}`.toLowerCase();
 
   const render = async () => {
@@ -84,6 +88,7 @@ export function TryOnScreen() {
       avatar.cutoutUri,
       { uri: upper.cropUri, name: pieceName(upper) },
       lower ? { uri: lower.cropUri, name: pieceName(lower) } : undefined,
+      avatar.drawn ? "illustrated" : "photo",
     );
     setRendering(false);
     if (uri) {
@@ -130,6 +135,7 @@ export function TryOnScreen() {
       <View style={styles.rail}>
         <IconButton icon="user" label="Change your photo" onPress={() => setScreen("avatar")} />
         <IconButton icon="sparkle" label="Style me" onPress={() => void styleMe()} disabled={items.length === 0} />
+        {canDrawFigure ? <IconButton icon="pen" label="Draw my figure" onPress={() => void drawAvatar()} /> : null}
         {canRender ? (
           <IconButton icon="image" label="Draw me in this look" onPress={() => void render()} disabled={rendering} />
         ) : null}
@@ -192,6 +198,13 @@ export function TryOnScreen() {
         );
       })}
       {rendering ? <Working label="Drawing you in this look, about a minute" /> : null}
+      {busy && progress ? <Working label={progress} /> : null}
+      {canSwitchFigure ? (
+        <View style={styles.renderRow}>
+          <Chip label="Drawn figure" active={Boolean(avatar?.drawn)} onPress={() => showDrawnFigure(true)} />
+          <Chip label="Photo figure" active={!avatar?.drawn} onPress={() => showDrawnFigure(false)} />
+        </View>
+      ) : null}
       {renderNote ? <Text style={styles.quiet}>{renderNote}</Text> : null}
       {rendered && rendered.key === lookKey ? (
         <View style={styles.renderRow}>
@@ -214,6 +227,7 @@ export function TryOnScreen() {
             disabled={rendering}
           />
         ) : null}
+        {canDrawFigure ? <GhostButton label="Draw my figure" icon="pen" onPress={() => void drawAvatar()} /> : null}
         <GhostButton label="Style me" icon="sparkle" onPress={() => void styleMe()} disabled={items.length === 0} />
       </View>
     </Card>

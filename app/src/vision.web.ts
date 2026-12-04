@@ -685,6 +685,9 @@ export function serverAvailable(): boolean {
 
 export type LookPiece = { uri: string; name: string };
 
+/** How the server draws: the app's own illustrated look, or photographic. */
+export type DrawStyle = "illustrated" | "photo";
+
 async function asDataUrl(uri: string, maxSide = 1024): Promise<string> {
   if (uri.startsWith("data:")) return uri;
   const image = await loadImage(uri);
@@ -708,7 +711,12 @@ async function readAsDataUrl(blob: Blob): Promise<string> {
  * the GPU Space), cut out on the server. A dress goes in as the top with no
  * bottom. Null when there is no server or it fails.
  */
-export async function renderLook(personUri: string, top: LookPiece, bottom?: LookPiece): Promise<string | null> {
+export async function renderLook(
+  personUri: string,
+  top: LookPiece,
+  bottom?: LookPiece,
+  style: DrawStyle = "illustrated",
+): Promise<string | null> {
   if (!serverAvailable()) return null;
   try {
     const body = JSON.stringify({
@@ -717,6 +725,7 @@ export async function renderLook(personUri: string, top: LookPiece, bottom?: Loo
       top_name: top.name,
       bottom: bottom ? await asDataUrl(bottom.uri, 768) : undefined,
       bottom_name: bottom?.name,
+      style,
     });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 300_000);
@@ -739,21 +748,61 @@ export async function renderLook(personUri: string, top: LookPiece, bottom?: Loo
  * LoRA) and cuts the result from its white background. Null when there is no
  * server or it fails.
  */
-export async function studioShot(photoUri: string, kind: string, color: string): Promise<string | null> {
+export async function studioShot(
+  photoUri: string,
+  kind: string,
+  color: string,
+  style: DrawStyle = "illustrated",
+  seed = 0,
+): Promise<string | null> {
   if (!CUTOUT_URL) return null;
   try {
-    const image = await loadImage(photoUri);
-    const k = Math.min(1, SERVER_MAX / Math.max(image.naturalWidth, image.naturalHeight));
-    const [canvas, ctx] = canvasOf(image.naturalWidth * k, image.naturalHeight * k);
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const body = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    const body = await jpegOf(photoUri);
     if (!body) return null;
     const url = new URL(base(CUTOUT_URL.replace(/matte$/, "studio")));
     url.searchParams.set("kind", kind);
     url.searchParams.set("color", color);
+    url.searchParams.set("style", style);
+    url.searchParams.set("seed", String(seed));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 240_000);
     const response = await fetch(url.href, {
+      method: "POST",
+      body,
+      headers: { "Content-Type": "image/jpeg" },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!response.ok) return null;
+    return await readAsDataUrl(await response.blob());
+  } catch {
+    return null;
+  }
+}
+
+/** A photo or cutout as a JPEG on white, long side at most SERVER_MAX. */
+async function jpegOf(uri: string): Promise<Blob | null> {
+  const image = await loadImage(uri);
+  const k = Math.min(1, SERVER_MAX / Math.max(image.naturalWidth, image.naturalHeight));
+  const [canvas, ctx] = canvasOf(image.naturalWidth * k, image.naturalHeight * k);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+}
+
+/**
+ * The person redrawn as the app's illustrated figure, in plain basics and in
+ * the same pose and framing as the cutout, so pieces still sit where the
+ * photo put them. Same pixel size as the cutout. Null without a server.
+ */
+export async function drawFigure(cutoutUri: string): Promise<string | null> {
+  if (!serverAvailable()) return null;
+  try {
+    const body = await jpegOf(cutoutUri);
+    if (!body) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 240_000);
+    const response = await fetch(base(CUTOUT_URL.replace(/matte$/, "avatar")), {
       method: "POST",
       body,
       headers: { "Content-Type": "image/jpeg" },
