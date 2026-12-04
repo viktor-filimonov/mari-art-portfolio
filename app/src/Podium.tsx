@@ -1,11 +1,12 @@
-import { useEffect, useRef, type ComponentRef } from "react";
+import { useEffect, useRef } from "react";
 import { Animated, Easing, Image, Platform, StyleSheet, View } from "react-native";
-import { theme } from "./theme";
+import { shadow } from "./theme";
 import type { Avatar, Box, Category, Item, Slots } from "./types";
 
 const TURN_MS = 18000;
-const FIGURE_W = 230;
-const FIGURE_H = 500;
+/** Figure box is this many times narrower than tall. */
+const ASPECT = 0.46;
+const BASE_H = 500;
 
 // The turn needs a back view. With a single photo the figure stands still.
 const TURN_CSS = `
@@ -72,7 +73,8 @@ const layer: Record<Category, number> = {
 };
 
 /** Rectangle for a worn piece inside the figure box, in px. */
-function frameFor(item: Item, avatar?: Pick<Avatar, "size" | "slots"> | null) {
+function frameFor(item: Item, FIGURE_H: number, avatar?: Pick<Avatar, "size" | "slots"> | null) {
+  const FIGURE_W = FIGURE_H * ASPECT;
   const size = avatar?.size ?? { w: FIGURE_W, h: FIGURE_H };
   const scale = Math.min(FIGURE_W / size.w, FIGURE_H / size.h);
   const dw = size.w * scale;
@@ -97,18 +99,23 @@ export function Podium({
   avatar,
   previewUri,
   worn,
-  onMeasure,
+  height = BASE_H,
 }: {
   avatar?: Avatar | null;
   /** A photo not yet cut out, shown as is. */
   previewUri?: string;
   worn: Item[];
-  onMeasure?: (box: { x: number; y: number; w: number; h: number }) => void;
+  /** Height of the figure in px; the podium is drawn below it. */
+  height?: number;
 }) {
+  const FIGURE_H = Math.round(height);
+  const FIGURE_W = Math.round(FIGURE_H * ASPECT);
+  const box = { width: FIGURE_W, height: FIGURE_H };
+  const discW = Math.round(FIGURE_W * 1.5);
+  const discH = Math.round(discW * 0.24);
   const backUri = avatar?.backUri;
   const turning = Boolean(backUri);
   useTurntableCss(turning);
-  const host = useRef<ComponentRef<typeof View>>(null);
   const turn = useRef(new Animated.Value(0)).current;
   const web = Platform.OS === "web";
 
@@ -139,48 +146,48 @@ export function Podium({
     outputRange: [0, 0, 1, 1, 0, 0],
   });
 
-  const measure = () => {
-    host.current?.measureInWindow((x: number, y: number, w: number, h: number) =>
-      onMeasure?.({ x, y, w, h }),
-    );
-  };
-
   // Under a tried-on top, skirt or dress the figure wears a plain slip.
   const covered = worn.some((item) => item.category !== "shoes" && item.category !== "bag" && item.category !== "accessory");
   const bodyUri = previewUri ?? (covered ? (avatar?.baseUri ?? avatar?.cutoutUri) : avatar?.cutoutUri);
   const ordered = [...worn].sort((a, b) => layer[a.category] - layer[b.category]);
 
   const figure = (
-    <View style={styles.figure} nativeID={web && turning ? "podium-turn" : undefined} testID="podium-figure">
-      <View style={styles.layer} nativeID={web && turning ? "podium-front" : undefined}>
+    <View style={[styles.figure, box]} nativeID={web && turning ? "podium-turn" : undefined} testID="podium-figure">
+      <View style={box} nativeID={web && turning ? "podium-front" : undefined}>
         {bodyUri ? (
-          <Image source={{ uri: bodyUri }} style={styles.photo} resizeMode="contain" />
+          <Image source={{ uri: bodyUri }} style={box} resizeMode="contain" />
         ) : (
-          <Mannequin />
+          <View style={[styles.formHost, box]}>
+            <View style={{ transform: [{ scale: FIGURE_H / BASE_H }], transformOrigin: "50% 100%" }}>
+              <Mannequin />
+            </View>
+          </View>
         )}
         {ordered.map((item) => (
           <Image
             key={item.id}
             source={{ uri: item.cropUri }}
-            style={[styles.worn, frameFor(item, avatar)]}
+            style={[styles.worn, frameFor(item, FIGURE_H, avatar)]}
             resizeMode="contain"
           />
         ))}
       </View>
       {backUri ? (
         <View
-          style={[styles.backLayer, web ? null : styles.hiddenBack]}
+          style={[styles.backLayer, box, web ? null : styles.hiddenBack]}
           nativeID={web ? "podium-back" : undefined}
           pointerEvents="none"
         >
-          <Image source={{ uri: backUri }} style={styles.photo} resizeMode="contain" />
+          <Image source={{ uri: backUri }} style={box} resizeMode="contain" />
         </View>
       ) : null}
     </View>
   );
 
   return (
-    <View ref={host} onLayout={measure} style={styles.stage}>
+    <View style={[styles.stage, { height: FIGURE_H + Math.round(discH * 0.55) }]}>
+      <View style={[styles.disc, { width: discW, height: discH }]} />
+      <View style={[styles.contact, { width: FIGURE_W * 0.62, height: discH * 0.26, bottom: discH * 0.42 }]} />
       {web || !turning ? (
         figure
       ) : (
@@ -189,13 +196,10 @@ export function Podium({
         </Animated.View>
       )}
       {!web && backUri ? (
-        <Animated.View pointerEvents="none" style={[styles.nativeBack, { opacity: backOpacity, transform: [{ scaleX }] }]}>
-          <Image source={{ uri: backUri }} style={styles.photo} resizeMode="contain" />
+        <Animated.View pointerEvents="none" style={[styles.nativeBack, box, { opacity: backOpacity, transform: [{ scaleX }] }]}>
+          <Image source={{ uri: backUri }} style={box} resizeMode="contain" />
         </Animated.View>
       ) : null}
-      <View style={styles.disc}>
-        <View style={styles.shadow} />
-      </View>
     </View>
   );
 }
@@ -215,46 +219,17 @@ function Mannequin() {
   );
 }
 
-const FORM = "#D2CBC0";
+const FORM = "#DCD9D4";
 
 const styles = StyleSheet.create({
-  stage: {
-    alignItems: "center",
-    justifyContent: "flex-end",
-    minHeight: 520,
-  },
-  figure: {
-    width: FIGURE_W,
-    height: FIGURE_H,
-    alignItems: "center",
-    justifyContent: "flex-end",
-  },
-  layer: {
-    width: FIGURE_W,
-    height: FIGURE_H,
-  },
-  backLayer: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    width: FIGURE_W,
-    height: FIGURE_H,
-  },
+  stage: { alignItems: "center", justifyContent: "flex-start" },
+  figure: { alignItems: "center", justifyContent: "flex-end" },
+  backLayer: { position: "absolute", left: 0, top: 0 },
   hiddenBack: { opacity: 0 },
-  nativeBack: {
-    position: "absolute",
-    top: 0,
-    width: FIGURE_W,
-    height: FIGURE_H,
-  },
-  photo: {
-    width: FIGURE_W,
-    height: FIGURE_H,
-  },
-  worn: {
-    position: "absolute",
-  },
-  form: { width: FIGURE_W, height: FIGURE_H, alignItems: "center", justifyContent: "flex-end" },
+  nativeBack: { position: "absolute", top: 0 },
+  worn: { position: "absolute" },
+  formHost: { alignItems: "center", justifyContent: "flex-end" },
+  form: { width: 230, height: BASE_H, alignItems: "center", justifyContent: "flex-end" },
   formHead: { width: 54, height: 66, borderRadius: 27, backgroundColor: FORM },
   formNeck: { width: 20, height: 16, backgroundColor: FORM, marginTop: -2 },
   formTorso: {
@@ -269,21 +244,18 @@ const styles = StyleSheet.create({
   },
   formLegs: { flexDirection: "row", gap: 10, marginTop: -14 },
   formLeg: { width: 40, height: 232, backgroundColor: FORM, borderBottomLeftRadius: 18, borderBottomRightRadius: 18 },
+  // A low white plinth; the figure stands on its middle.
   disc: {
-    marginTop: -8,
-    width: 210,
-    height: 28,
-    borderRadius: 105,
-    backgroundColor: theme.disc,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(22,19,17,0.08)",
+    position: "absolute",
+    bottom: 0,
+    borderRadius: "50%",
+    backgroundColor: "#FFFFFF",
+    boxShadow: `${shadow.card}, inset 0 -6px 10px rgba(28,28,30,0.05)`,
   },
-  shadow: {
-    width: 120,
-    height: 12,
-    borderRadius: 60,
-    backgroundColor: "rgba(22,19,17,0.28)",
-  },
+  contact: {
+    position: "absolute",
+    borderRadius: 999,
+    backgroundColor: "rgba(28,28,30,0.13)",
+    filter: "blur(6px)",
+  } as never,
 });

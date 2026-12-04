@@ -18,7 +18,9 @@ npx serve dist
 
 `npm run build` (`scripts/build-web.mjs`) copies the WASM runtime into `public/ort`, downloads the two models into `public/models` once (about 55 MB, git-ignored), runs the Expo web export, and makes every path relative so `dist` opens from any folder or static host. Set `MODEL_SUFFIX=.wasm` for hosts that only serve known file types.
 
-Sign in with any email, or leave it blank. The closet opens with drawn sample pieces, unless the build ships its own closet (below).
+There is no sign-in: the closet lives on the device. It opens with drawn sample pieces, unless the build ships its own closet (below).
+
+Four tabs: Closet (search, category tabs, colour and season filters), Try on (your figure on a podium, tap a piece to wear it, the look listed beside it), Looks (saved outfits) and Today (a suggestion for the weather). On a wide screen Try on becomes three columns: browse, figure, your look. Shared pieces live in `src/ui.tsx`, `src/icons.tsx` and `src/theme.ts`.
 
 ## On-device vision (web)
 
@@ -39,7 +41,7 @@ One photo, about ten seconds on a laptop:
 
 What this is and is not: pieces are real pixels, so nothing is invented, but they keep their creases and whatever covered them (hair, an arm, a bag strap). Try-on is a collage, not a re-draped garment. Clean catalogue shots and real try-on need generative models on a GPU (see `supabase/functions/wardrobe`).
 
-Models compared on real outfit photos before choosing: MODNet (26 MB, 0.2 s), MODNet 8-bit (broken mattes), ormbg (44 MB, keeps railings), ISNet (44 MB, halos at the feet), BiRefNet-lite (224 MB, the cleanest, too heavy for a phone browser).
+Models compared on real outfit photos before choosing: MODNet (26 MB, 0.2 s), MODNet 8-bit (broken mattes), ormbg (44 MB, keeps railings), ISNet (44 MB, halos at the feet), BiRefNet-lite (224 MB, the cleanest). BiRefNet-lite cannot run in the browser at all: under onnxruntime-web the fixed 1024×1024 export runs out of WASM's 4 GB address space (the 115 MB fp16 file too). It is the cutter to use once there is a server stage; the browser keeps MODNet.
 
 On native builds `src/vision.ts` is a stand-in; that job belongs to Apple Vision or ML Kit.
 
@@ -53,7 +55,7 @@ node scripts/make-seed.mjs --avatar me.jpg look1.jpg look2.jpg   # needs Playwri
 npm run build
 ```
 
-`make-seed.mjs` drives the built app in a headless browser and writes the cutouts to `public/seed` (git-ignored); the app reads `./seed/seed.json` on entry.
+`make-seed.mjs` drives the built app in a headless browser and writes the cutouts to `public/seed` (git-ignored); the app reads `./seed/seed.json` when it starts.
 
 ## Pipeline spike
 

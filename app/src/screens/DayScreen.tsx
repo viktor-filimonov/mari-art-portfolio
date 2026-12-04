@@ -1,19 +1,22 @@
 import { useEffect, useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
-import { categoryLabel, occasions } from "../copy";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { occasions, todayISO } from "../copy";
+import { Icon } from "../icons";
 import { useStore } from "../store";
 import { theme, type } from "../theme";
-import type { Weather } from "../types";
+import type { Item, Weather } from "../types";
 import { loadWeather } from "../weather";
-import { Label, TextChip, Title } from "../ui";
-
+import { Card, Chip, GhostButton, ItemCard, PrimaryButton, useWidth } from "../ui";
 
 export function DayScreen() {
-  const { items, adapter } = useStore();
+  const { items, adapter, avatar, setScreen, setWearNext, saveOutfit } = useStore();
+  const window = useWindowDimensions();
+  const [inner, onGrid] = useWidth(Math.min(window.width, 760) - 40);
   const [occasion, setOccasion] = useState<string>(occasions[0]);
   const [weather, setWeather] = useState<Weather>({ tempC: 28, label: "clear", live: false });
   const [ids, setIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     void loadWeather().then(setWeather);
@@ -23,57 +26,88 @@ export function DayScreen() {
     void adapter.suggest({ items, weather, occasion }).then((result) => {
       setIds(result.itemIds);
       setNote(result.note);
+      setSaved(false);
     });
   }, [adapter, items, occasion, weather]);
 
-  const chosen = ids.map((id) => items.find((item) => item.id === id)).filter((item) => item != null);
+  const chosen = ids.map((id) => items.find((item) => item.id === id)).filter((item): item is Item => item != null);
+  const columns = Math.max(2, Math.min(4, chosen.length));
+  const tile = Math.floor((inner - 12 * (columns - 1)) / columns);
 
   return (
-    <View style={styles.screen}>
-      <Label>Today</Label>
-      <Title>For today</Title>
-      <Text style={styles.weather}>
-        {weather.tempC}° · {weather.label}
-      </Text>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Text style={styles.title}>Today</Text>
+      <Card style={styles.weather}>
+        <View style={styles.sun}>
+          <Icon name="sun" size={24} />
+        </View>
+        <View style={styles.weatherText}>
+          <Text style={styles.temp}>{weather.tempC}°</Text>
+          <Text style={styles.quiet}>
+            {weather.label}
+            {weather.live ? " · Dubai" : " · sample weather"}
+          </Text>
+        </View>
+      </Card>
       <View style={styles.row}>
         {occasions.map((entry) => (
-          <TextChip key={entry} label={entry} active={occasion === entry} onPress={() => setOccasion(entry)} />
+          <Chip key={entry} label={entry} active={occasion === entry} onPress={() => setOccasion(entry)} />
         ))}
       </View>
-      {chosen.length === 0 ? <Text style={styles.note}>Nothing to build from</Text> : null}
-      <View style={styles.stack}>
+      <Text style={styles.section}>Wear this</Text>
+      {chosen.length === 0 ? (
+        <Text style={styles.quiet}>Add a few pieces to your closet and a look for the day shows up here.</Text>
+      ) : null}
+      <View style={styles.grid} onLayout={onGrid}>
         {chosen.map((item) => (
-          <View key={item.id} style={styles.card}>
-            <Image source={{ uri: item.cropUri }} style={styles.image} resizeMode="contain" />
-            <Text style={styles.caption}>{categoryLabel[item.category]}</Text>
-          </View>
+          <ItemCard key={item.id} item={item} width={tile} />
         ))}
       </View>
       {note ? <Text style={styles.note}>{note}</Text> : null}
-    </View>
+      {chosen.length ? (
+        <View style={styles.actions}>
+          <PrimaryButton
+            label="Try it on"
+            icon="chevron"
+            onPress={() => {
+              setWearNext(ids);
+              setScreen(avatar ? "tryon" : "avatar");
+            }}
+          />
+          <GhostButton
+            label={saved ? "Saved to Looks" : "Save as today's look"}
+            icon={saved ? "check" : "bookmark"}
+            disabled={saved}
+            onPress={() => {
+              saveOutfit({ itemIds: ids, wornDate: todayISO(), occasion });
+              setSaved(true);
+            }}
+          />
+        </View>
+      ) : null}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: theme.bg,
-    paddingHorizontal: 28,
-    paddingTop: 28,
-    paddingBottom: 96,
-    gap: 10,
+  screen: { flex: 1 },
+  content: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40, gap: 16, width: "100%", maxWidth: 760, alignSelf: "center" },
+  title: { fontFamily: type.sansSemi, fontSize: 22, color: theme.ink },
+  weather: { flexDirection: "row", alignItems: "center", gap: 16 },
+  sun: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: theme.tile,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  weather: { fontFamily: type.sans, fontSize: 15, color: theme.mute },
-  row: { flexDirection: "row" },
-  stack: { flexDirection: "row", gap: 10, marginTop: 12 },
-  card: { flex: 1, gap: 6 },
-  image: { width: "100%", height: 220, backgroundColor: theme.paper },
-  caption: {
-    fontFamily: type.sansMed,
-    fontSize: 11,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
-    color: theme.ink,
-  },
-  note: { fontFamily: type.serif, fontSize: 26, color: theme.ink, marginTop: 8 },
+  weatherText: { gap: 2 },
+  temp: { fontFamily: type.sansSemi, fontSize: 28, color: theme.ink },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  section: { fontFamily: type.sansSemi, fontSize: 18, color: theme.ink, marginTop: 4 },
+  grid: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 18 },
+  quiet: { fontFamily: type.sans, fontSize: 14, color: theme.mute },
+  note: { fontFamily: type.serif, fontSize: 24, lineHeight: 28, color: theme.ink },
+  actions: { gap: 10, marginTop: 4 },
 });

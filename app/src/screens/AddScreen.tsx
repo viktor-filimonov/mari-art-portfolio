@@ -1,8 +1,11 @@
 import * as ImagePicker from "expo-image-picker";
-import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { theme, type } from "../theme";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Icon } from "../icons";
 import { useStore } from "../store";
-import { Label, Title } from "../ui";
+import { radius, theme, type } from "../theme";
+import { Body, GhostButton, TopBar, Working } from "../ui";
+
+const tips = ["One person, full length", "Standing, facing the camera", "Photos never leave this device"];
 
 export function AddScreen() {
   const { ingest, busy, progress, setScreen } = useStore();
@@ -31,57 +34,73 @@ export function AddScreen() {
 
   return (
     <View style={styles.screen}>
-      <Pressable onPress={() => setScreen("closet")} hitSlop={10}>
-        <Label>Back</Label>
+      <TopBar title="Add pieces" onBack={() => setScreen("closet")} />
+      <Pressable
+        onPress={() => void take(true)}
+        disabled={busy}
+        accessibilityRole="button"
+        style={[styles.drop, busy ? styles.dropBusy : null]}
+      >
+        <View style={styles.dropIcon}>
+          <Icon name="image" size={26} />
+        </View>
+        <Text style={styles.dropTitle}>{busy ? "Reading your photo" : "Choose an outfit photo"}</Text>
+        <Body style={styles.center}>
+          {busy ? "This takes a few seconds the first time." : "Every piece you are wearing becomes its own card."}
+        </Body>
       </Pressable>
-      <Title>New photo</Title>
-      <Text style={styles.note}>An outfit photo, full length. Each piece becomes its own card.</Text>
-      <View style={styles.actions}>
-        {Platform.OS === "web" ? null : (
-          <Pressable onPress={() => void take(false)} disabled={busy}>
-            <Text style={styles.action}>Camera</Text>
-          </Pressable>
-        )}
-        <Pressable onPress={() => void take(true)} disabled={busy}>
-          <Text style={styles.action}>{Platform.OS === "web" ? "Choose a photo" : "Library"}</Text>
-        </Pressable>
+      {busy ? <Working label={progress || "Looking at the photo"} /> : null}
+      {Platform.OS === "web" || busy ? null : (
+        <GhostButton label="Take a photo" icon="image" onPress={() => void take(false)} />
+      )}
+      <View style={styles.tips}>
+        {tips.map((tip) => (
+          <View key={tip} style={styles.tip}>
+            <Icon name="check" size={16} color={theme.mute} />
+            <Text style={styles.tipText}>{tip}</Text>
+          </View>
+        ))}
       </View>
-      {busy ? <Text style={styles.note}>{progress || "Looking at the photo"}</Text> : null}
-      <View style={styles.rule} />
     </View>
   );
-}
-
-export function Thumb({ uri, size = 72 }: { uri: string; size?: number }) {
-  return <Image source={{ uri }} style={{ width: size, height: size * 1.25, backgroundColor: theme.paper }} resizeMode="contain" />;
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: theme.bg,
-    paddingHorizontal: 28,
-    paddingTop: 28,
-    paddingBottom: 88,
-    gap: 16,
-  },
-  note: {
-    fontFamily: type.sans,
-    fontSize: 15,
-    color: theme.mute,
-  },
-  actions: {
-    marginTop: 28,
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 28,
     gap: 18,
   },
-  action: {
-    fontFamily: type.serif,
-    fontSize: 36,
-    color: theme.ink,
+  drop: {
+    minHeight: 300,
+    borderRadius: radius.card,
+    backgroundColor: theme.card,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: "rgba(28,28,30,0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 28,
+    gap: 10,
   },
-  rule: {
-    marginTop: "auto",
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: theme.rule,
+  dropBusy: { opacity: 0.7 },
+  dropIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: theme.tile,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 6,
   },
+  dropTitle: { fontFamily: type.sansSemi, fontSize: 18, color: theme.ink, textAlign: "center" },
+  center: { textAlign: "center" } as never,
+  tips: { gap: 10, marginTop: 4 },
+  tip: { flexDirection: "row", alignItems: "center", gap: 10 },
+  tipText: { fontFamily: type.sans, fontSize: 14, color: theme.mute },
 });

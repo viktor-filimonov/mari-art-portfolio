@@ -49,6 +49,32 @@ export const categories: Category[] = [
   "accessory",
 ];
 
+/** Tab labels. */
+export const categoryPlural: Record<Category, string> = {
+  top: "Tops",
+  bottom: "Bottoms",
+  dress: "Dresses",
+  outerwear: "Coats",
+  shoes: "Shoes",
+  bag: "Bags",
+  accessory: "Accessories",
+};
+
+export const colorSwatch: Record<ColorName, string> = {
+  black: "#1C1C1E",
+  white: "#FFFFFF",
+  grey: "#9B9B9D",
+  navy: "#222C54",
+  blue: "#6092D2",
+  oxblood: "#601C28",
+  red: "#C82C2C",
+  cream: "#E8DABE",
+  beige: "#C6A67E",
+  brown: "#704E36",
+  green: "#40784A",
+  pink: "#E496B2",
+};
+
 export const occasions = ["Everyday", "Office", "Evening"] as const;
 
 export const seasons: Season[] = ["spring", "summer", "autumn", "winter", "all"];

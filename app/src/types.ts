@@ -106,7 +106,6 @@ export type Weather = {
 export type TryOnSlot = "top" | "bottom" | "shoes" | "bag" | "outer";
 
 export type ScreenName =
-  | "enter"
   | "closet"
   | "add"
   | "review"

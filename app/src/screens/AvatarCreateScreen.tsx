@@ -1,10 +1,13 @@
 import * as ImagePicker from "expo-image-picker";
 import { useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Icon } from "../icons";
 import { Podium } from "../Podium";
 import { useStore } from "../store";
 import { theme, type } from "../theme";
-import { Label, Title } from "../ui";
+import { Card, GhostButton, PrimaryButton, TopBar, Working } from "../ui";
+
+const tips = ["Full length, head to shoes", "Standing straight, facing the camera", "Plain background if you can"];
 
 export function AvatarCreateScreen() {
   const { saveAvatar, setScreen, avatar, busy, progress } = useStore();
@@ -23,47 +26,59 @@ export function AvatarCreateScreen() {
   };
 
   return (
-    <View style={styles.screen}>
-      <Pressable onPress={() => setScreen(avatar ? "tryon" : "closet")}>
-        <Label>Back</Label>
-      </Pressable>
-      <Title>Your figure</Title>
-      <Text style={styles.note}>One full-length photo, standing, facing the camera.</Text>
-      <Podium previewUri={uri ?? undefined} worn={[]} />
-      <View style={styles.actions}>
-        {Platform.OS === "web" ? null : (
-          <Pressable onPress={() => void pick(false)} disabled={busy}>
-            <Text style={styles.action}>Camera</Text>
-          </Pressable>
-        )}
-        <Pressable onPress={() => void pick(true)} disabled={busy}>
-          <Text style={styles.action}>{Platform.OS === "web" ? "Choose a photo" : "Library"}</Text>
-        </Pressable>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.screen}>
+      <TopBar title="Your figure" onBack={() => setScreen(avatar ? "tryon" : "closet")} />
+      <View style={styles.stage}>
+        <Podium previewUri={uri ?? undefined} worn={[]} height={360} />
       </View>
-      {busy ? <Text style={styles.note}>{progress || "Working on the photo"}</Text> : null}
-      <Pressable
-        style={[styles.bar, uri && !busy ? null : styles.off]}
-        onPress={() => {
-          if (uri && !busy) void saveAvatar(uri);
-        }}
-      >
-        <Text style={styles.barText}>Use this photo</Text>
-      </Pressable>
-    </View>
+      <Card style={styles.card}>
+        <Text style={styles.cardTitle}>One photo of you</Text>
+        {tips.map((tip) => (
+          <View key={tip} style={styles.tip}>
+            <Icon name="check" size={16} color={theme.mute} />
+            <Text style={styles.tipText}>{tip}</Text>
+          </View>
+        ))}
+      </Card>
+      {busy ? <Working label={progress || "Working on the photo"} /> : null}
+      <View style={styles.actions}>
+        <GhostButton
+          label={uri ? "Choose another photo" : "Choose a photo"}
+          icon="image"
+          disabled={busy}
+          onPress={() => void pick(true)}
+        />
+        {Platform.OS === "web" ? null : (
+          <GhostButton label="Take a photo" disabled={busy} onPress={() => void pick(false)} />
+        )}
+        <PrimaryButton
+          label="Use this photo"
+          disabled={!uri || busy}
+          onPress={() => {
+            if (uri && !busy) void saveAvatar(uri);
+          }}
+        />
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.studio, padding: 24, gap: 8 },
-  note: { fontFamily: type.sans, color: theme.mute, fontSize: 15 },
-  actions: { flexDirection: "row", gap: 22 },
-  action: { fontFamily: type.serif, fontSize: 28, color: theme.ink },
-  bar: { marginTop: "auto", backgroundColor: theme.ink, alignItems: "center", paddingVertical: 16 },
-  off: { opacity: 0.35 },
-  barText: {
-    color: "#F3EEE6",
-    fontFamily: type.sansMed,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
+  scroll: { flex: 1 },
+  screen: {
+    flexGrow: 1,
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 28,
+    gap: 18,
   },
+  stage: { alignItems: "center", paddingTop: 4 },
+  card: { gap: 10 },
+  cardTitle: { fontFamily: type.sansSemi, fontSize: 16, color: theme.ink, marginBottom: 2 },
+  tip: { flexDirection: "row", alignItems: "center", gap: 10 },
+  tipText: { fontFamily: type.sans, fontSize: 14, color: theme.mute },
+  actions: { gap: 10, marginTop: "auto" },
 });

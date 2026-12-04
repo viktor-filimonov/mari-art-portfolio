@@ -6,11 +6,11 @@ import { Manrope_600SemiBold } from "@expo-google-fonts/manrope/600SemiBold";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Icon, type IconName } from "./src/icons";
 import { AddScreen } from "./src/screens/AddScreen";
 import { AvatarCreateScreen } from "./src/screens/AvatarCreateScreen";
 import { ClosetScreen } from "./src/screens/ClosetScreen";
 import { DayScreen } from "./src/screens/DayScreen";
-import { EnterScreen } from "./src/screens/EnterScreen";
 import { OutfitScreen } from "./src/screens/OutfitScreen";
 import { ReviewScreen } from "./src/screens/ReviewScreen";
 import { TryOnScreen } from "./src/screens/TryOnScreen";
@@ -36,69 +36,69 @@ export default function App() {
 }
 
 function Shell() {
-  const { screen } = useStore();
-  const studio = screen === "tryon" || screen === "avatar";
-  const showNav = screen === "closet" || screen === "add" || screen === "outfit" || screen === "day";
+  const { screen, ready } = useStore();
+  if (!ready) return <View style={styles.boot} />;
+  const showNav = screen === "closet" || screen === "outfit" || screen === "day" || screen === "tryon";
   return (
-    <View style={[styles.shell, { backgroundColor: studio ? theme.studio : theme.bg }]}>
-      {screen === "enter" ? <EnterScreen /> : null}
-      {screen === "closet" ? <ClosetScreen /> : null}
-      {screen === "add" ? <AddScreen /> : null}
-      {screen === "review" ? <ReviewScreen /> : null}
-      {screen === "outfit" ? <OutfitScreen /> : null}
-      {screen === "day" ? <DayScreen /> : null}
-      {screen === "avatar" ? <AvatarCreateScreen /> : null}
-      {screen === "tryon" ? <TryOnScreen /> : null}
-      {showNav ? <WordNav current={screen} /> : null}
+    <View style={styles.shell}>
+      <View style={styles.page}>
+        {screen === "closet" ? <ClosetScreen /> : null}
+        {screen === "add" ? <AddScreen /> : null}
+        {screen === "review" ? <ReviewScreen /> : null}
+        {screen === "outfit" ? <OutfitScreen /> : null}
+        {screen === "day" ? <DayScreen /> : null}
+        {screen === "avatar" ? <AvatarCreateScreen /> : null}
+        {screen === "tryon" ? <TryOnScreen /> : null}
+      </View>
+      {showNav ? <TabBar current={screen} /> : null}
     </View>
   );
 }
 
-function WordNav({ current }: { current: ScreenName }) {
+function TabBar({ current }: { current: ScreenName }) {
   const { setScreen, avatar } = useStore();
-  const items: { id: ScreenName; label: string }[] = [
-    { id: "closet", label: "Closet" },
-    { id: "day", label: "Today" },
-    { id: avatar ? "tryon" : "avatar", label: "Try on" },
+  const tabs: { id: ScreenName; label: string; icon: IconName }[] = [
+    { id: "closet", label: "Closet", icon: "hanger" },
+    { id: avatar ? "tryon" : "avatar", label: "Try on", icon: "user" },
+    { id: "outfit", label: "Looks", icon: "bookmark" },
+    { id: "day", label: "Today", icon: "sun" },
   ];
   return (
     <View style={styles.nav}>
-      {items.map((item) => {
-        const on = current === item.id || (item.id === "closet" && (current === "add" || current === "outfit"));
-        return (
-          <Pressable key={item.label} onPress={() => setScreen(item.id)} style={styles.navHit}>
-            <Text style={[styles.navText, on ? styles.navOn : null]}>{item.label}</Text>
-          </Pressable>
-        );
-      })}
+      <View style={styles.navRow}>
+        {tabs.map((tab) => {
+          const on = current === tab.id;
+          return (
+            <Pressable key={tab.label} onPress={() => setScreen(tab.id)} style={styles.navHit} accessibilityRole="button">
+              <Icon name={tab.icon} size={22} color={on ? theme.ink : theme.mute} />
+              <Text style={[styles.navText, on ? styles.navOn : null]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   boot: { flex: 1, backgroundColor: theme.bg },
-  shell: { flex: 1 },
+  shell: { flex: 1, backgroundColor: theme.bg },
+  page: { flex: 1, width: "100%", maxWidth: 1240, alignSelf: "center" },
   nav: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 28,
-    paddingTop: 12,
-    paddingBottom: 18,
-    backgroundColor: theme.bg,
+    backgroundColor: theme.card,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.rule,
+    borderTopColor: theme.line,
+    paddingTop: 10,
+    paddingBottom: 14,
   },
-  navHit: { paddingVertical: 6 },
-  navText: {
-    fontFamily: type.sans,
-    fontSize: 13,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    color: theme.mute,
+  navRow: {
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
+    flexDirection: "row",
+    justifyContent: "space-around",
   },
-  navOn: { color: theme.ink },
+  navHit: { alignItems: "center", gap: 4, minWidth: 64, paddingVertical: 2 },
+  navText: { fontFamily: type.sansMed, fontSize: 11, color: theme.mute },
+  navOn: { fontFamily: type.sansSemi, color: theme.ink },
 });

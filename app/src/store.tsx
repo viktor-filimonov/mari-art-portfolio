@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image } from "react-native";
 import { todayISO } from "./copy";
 import { createAdapter } from "./provider";
@@ -64,7 +64,8 @@ type Store = {
   screen: ScreenName;
   setScreen: (screen: ScreenName) => void;
   ownerId: string;
-  enter: (email: string) => void;
+  /** False until the closet has been loaded. */
+  ready: boolean;
   items: Item[];
   photos: Photo[];
   outfits: Outfit[];
@@ -77,17 +78,23 @@ type Store = {
   updateDraft: (id: string, patch: Partial<Draft>) => void;
   beautifyDraft: (id: string) => Promise<void>;
   confirmReview: () => void;
+  discardReview: () => void;
+  /** Pieces to put on the figure the next time try-on opens. */
+  wearNext: string[];
+  setWearNext: (ids: string[]) => void;
   saveOutfit: (input: { itemIds: string[]; wornDate: string; occasion: string; photoUri?: string; avatarId?: string }) => void;
   saveAvatar: (uri: string) => Promise<void>;
   adapter: ReturnType<typeof createAdapter>;
 };
 
+const ownerId = "local";
+
 const Ctx = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const adapter = useMemo(() => createAdapter(), []);
-  const [screen, setScreen] = useState<ScreenName>("enter");
-  const [ownerId, setOwnerId] = useState("");
+  const [screen, setScreen] = useState<ScreenName>("closet");
+  const [ready, setReady] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [outfits, setOutfits] = useState<Outfit[]>([]);
@@ -95,18 +102,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
+  const [wearNext, setWearNext] = useState<string[]>([]);
 
-  const enter = (email: string) => {
-    const owner = email.trim() || "local";
-    setOwnerId(owner);
-    // A build may ship its own closet next to the page (./seed/seed.json);
-    // otherwise the closet opens on the drawn samples.
-    void loadSeed(owner).then((seed) => {
-      setItems(seed ? seed.items : seedCloset(owner));
+  // No sign-in: the closet lives on this device.
+  // A build may ship its own closet next to the page (./seed/seed.json);
+  // otherwise it opens on the drawn samples.
+  useEffect(() => {
+    let live = true;
+    void loadSeed(ownerId).then((seed) => {
+      if (!live) return;
+      setItems(seed ? seed.items : seedCloset(ownerId));
       setAvatar(seed ? seed.avatar : null);
-      setScreen("closet");
+      setReady(true);
     });
-  };
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const ingest = async (assets: Picked[]) => {
     setBusy(true);
@@ -246,6 +258,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setScreen("closet");
   };
 
+  const discardReview = () => {
+    setDrafts([]);
+    setScreen("add");
+  };
+
   const saveOutfit: Store["saveOutfit"] = (input) => {
     setOutfits((current) => [
       {
@@ -297,7 +314,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     screen,
     setScreen,
     ownerId,
-    enter,
+    ready,
     items,
     photos,
     outfits,
@@ -309,6 +326,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     updateDraft,
     beautifyDraft,
     confirmReview,
+    discardReview,
+    wearNext,
+    setWearNext,
     saveOutfit,
     saveAvatar,
     adapter,

@@ -1,14 +1,27 @@
 export const theme = {
-  bg: "#F3EEE6",
-  studio: "#E4E0D8",
-  ink: "#161311",
-  mute: "#7A736C",
-  rule: "rgba(22,19,17,0.16)",
-  oxblood: "#6E2432",
-  paper: "#EFEAE2",
-  white: "#F7F5F2",
-  disc: "#F3F0EA",
+  bg: "#EFEEEC",
+  card: "#FBFBFA",
+  tile: "#F1F0EE",
+  ink: "#1C1C1E",
+  mute: "#8C8A86",
+  line: "rgba(28,28,30,0.09)",
+  onInk: "#FAFAF9",
+  warn: "#9A3B3B",
+  // Older names, still used by a few shared pieces.
+  studio: "#EFEEEC",
+  rule: "rgba(28,28,30,0.09)",
+  oxblood: "#9A3B3B",
+  paper: "#F1F0EE",
+  white: "#FBFBFA",
+  disc: "#FBFBFA",
 };
+
+export const shadow = {
+  card: "0 10px 30px rgba(28,28,30,0.06)",
+  float: "0 4px 14px rgba(28,28,30,0.10)",
+};
+
+export const radius = { card: 24, tile: 16, pill: 999 };
 
 export const type = {
   serif: "CormorantGaramond_500Medium",

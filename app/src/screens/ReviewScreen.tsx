@@ -1,153 +1,122 @@
 import { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { categories, categoryLabel } from "../copy";
+import { categories, categoryLabel, colorLabel } from "../copy";
 import { useStore } from "../store";
-import { theme, type } from "../theme";
-import { Label } from "../ui";
+import { radius, theme, type } from "../theme";
+import { Chip, IconButton, PrimaryButton, Thumb, TopBar } from "../ui";
 
 export function ReviewScreen() {
-  const { drafts, updateDraft, beautifyDraft, confirmReview } = useStore();
+  const { drafts, updateDraft, beautifyDraft, confirmReview, discardReview } = useStore();
   const [index, setIndex] = useState(0);
-  const [editing, setEditing] = useState(false);
   const draft = drafts[index] ?? drafts[0];
   if (!draft) {
     return (
-      <View style={styles.empty}>
-        <Text style={styles.meta}>Nothing found in this photo</Text>
+      <View style={styles.screen}>
+        <TopBar title="Review" onBack={discardReview} />
+        <Text style={styles.meta}>Nothing found in this photo. Try one where the whole outfit is in view.</Text>
       </View>
     );
   }
-  const plate = draft.showing === "studio" ? "#F7F4EF" : "#E4DDD2";
+  const kept = drafts.filter((item) => item.selected).length;
   return (
     <View style={styles.screen}>
-      <Label>Review</Label>
-      <View style={[styles.frame, { backgroundColor: plate }, draft.selected ? null : styles.dim]}>
+      <TopBar
+        title="Review"
+        onBack={discardReview}
+        right={<Text style={styles.meta}>{`${kept} of ${drafts.length} kept`}</Text>}
+      />
+      <View style={[styles.frame, draft.showing === "studio" ? styles.frameStudio : null]}>
         <Image
           source={{ uri: draft.showing === "studio" ? draft.cropUri : draft.originalCropUri }}
-          style={styles.image}
+          style={[styles.image, draft.selected ? null : styles.dim]}
           resizeMode="contain"
         />
+        <View style={styles.keep}>
+          <IconButton
+            icon={draft.selected ? "check" : "plus"}
+            label={draft.selected ? "Leave this piece out" : "Keep this piece"}
+            active={draft.selected}
+            onPress={() => updateDraft(draft.id, { selected: !draft.selected })}
+          />
+        </View>
       </View>
-      <View style={styles.metaRow}>
-        <Pressable onPress={() => setEditing((value) => !value)}>
-          <Text style={styles.category}>{categoryLabel[draft.category]}</Text>
-        </Pressable>
-        <Pressable onPress={() => updateDraft(draft.id, { selected: !draft.selected })}>
-          <Text style={styles.link}>{draft.selected ? "Remove" : "Keep"}</Text>
-        </Pressable>
+      <View style={styles.nameRow}>
+        <Text style={styles.name}>{categoryLabel[draft.category]}</Text>
+        <Text style={styles.meta}>{colorLabel[draft.colors[0]]}</Text>
       </View>
-      {editing ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.editRow}>
-          {categories.map((category) => (
-            <Pressable key={category} onPress={() => updateDraft(draft.id, { category })}>
-              <Text style={[styles.link, category === draft.category ? styles.on : null]}>
-                {categoryLabel[category]}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : null}
       {draft.notice ? <Text style={styles.notice}>{draft.notice}</Text> : null}
-      <View style={styles.metaRow}>
-        <Pressable onPress={() => void beautifyDraft(draft.id)}>
-          <Text style={styles.link}>Studio shot</Text>
-        </Pressable>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.row}>
+        {categories.map((category) => (
+          <Chip
+            key={category}
+            label={categoryLabel[category]}
+            active={category === draft.category}
+            onPress={() => updateDraft(draft.id, { category })}
+          />
+        ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.row}>
         {draft.beautified ? (
           <>
-            <Pressable onPress={() => updateDraft(draft.id, { showing: "crop" })}>
-              <Text style={styles.link}>Before</Text>
-            </Pressable>
-            <Pressable onPress={() => updateDraft(draft.id, { showing: "studio" })}>
-              <Text style={styles.link}>After</Text>
-            </Pressable>
-            <Pressable
+            <Chip label="Cutout" active={draft.showing === "crop"} onPress={() => updateDraft(draft.id, { showing: "crop" })} />
+            <Chip label="Studio" active={draft.showing === "studio"} onPress={() => updateDraft(draft.id, { showing: "studio" })} />
+            <Chip
+              label="Undo studio"
               onPress={() => updateDraft(draft.id, { showing: "crop", beautified: false, notice: undefined })}
-            >
-              <Text style={styles.link}>Revert</Text>
-            </Pressable>
-          </>
-        ) : null}
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.strip}>
-        {drafts.map((item, itemIndex) => (
-          <Pressable key={item.id} onPress={() => setIndex(itemIndex)}>
-            <Image
-              source={{ uri: item.thumbUri }}
-              style={[styles.thumb, itemIndex === index ? styles.thumbOn : null, item.selected ? null : styles.dim]}
-              resizeMode="contain"
             />
+          </>
+        ) : (
+          <Chip label="Make a studio shot" onPress={() => void beautifyDraft(draft.id)} />
+        )}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.row}>
+        {drafts.map((item, itemIndex) => (
+          <Pressable key={item.id} onPress={() => setIndex(itemIndex)} style={item.selected ? null : styles.dim}>
+            <Thumb uri={item.thumbUri} size={58} on={itemIndex === index} />
           </Pressable>
         ))}
       </ScrollView>
-      <Pressable onPress={confirmReview} style={styles.bar}>
-        <Text style={styles.barText}>Save to closet</Text>
-      </Pressable>
+      <PrimaryButton
+        label={kept === 1 ? "Save 1 piece to closet" : `Save ${kept} pieces to closet`}
+        onPress={confirmReview}
+        disabled={kept === 0}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fixed: { flexGrow: 0, flexShrink: 0 },
   screen: {
     flex: 1,
-    backgroundColor: theme.bg,
-    paddingTop: 24,
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 24,
+    gap: 14,
   },
-  empty: { flex: 1, backgroundColor: theme.bg, padding: 28 },
   frame: {
     flex: 1,
-    marginHorizontal: 20,
-    marginTop: 12,
+    minHeight: 220,
+    borderRadius: radius.card,
+    backgroundColor: theme.tile,
+    padding: 22,
   },
+  frameStudio: { backgroundColor: "#F7F4EF", padding: 0, overflow: "hidden" },
   image: { flex: 1 },
+  keep: { position: "absolute", top: 14, right: 14 },
   dim: { opacity: 0.35 },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    paddingHorizontal: 24,
-    paddingTop: 12,
-  },
-  category: {
-    fontFamily: type.sansMed,
-    fontSize: 11,
-    letterSpacing: 1.8,
+  nameRow: { flexDirection: "row", alignItems: "baseline", gap: 10 },
+  name: {
+    fontFamily: type.sansSemi,
+    fontSize: 13,
+    letterSpacing: 1.6,
     textTransform: "uppercase",
     color: theme.ink,
   },
-  link: {
-    fontFamily: type.sans,
-    fontSize: 13,
-    color: theme.mute,
-  },
-  on: { color: theme.oxblood },
-  notice: {
-    paddingHorizontal: 24,
-    paddingTop: 6,
-    fontFamily: type.sans,
-    fontSize: 13,
-    color: theme.oxblood,
-  },
-  fixed: { flexGrow: 0, flexShrink: 0 },
-  editRow: { paddingHorizontal: 24, gap: 14, paddingTop: 8 },
-  strip: { paddingHorizontal: 20, gap: 8, paddingVertical: 14 },
-  thumb: {
-    width: 48,
-    height: 64,
-    backgroundColor: theme.paper,
-    borderRadius: 2,
-  },
-  thumbOn: { borderBottomWidth: 1, borderBottomColor: theme.ink },
-  bar: {
-    backgroundColor: theme.ink,
-    alignItems: "center",
-    paddingVertical: 18,
-  },
-  barText: {
-    color: "#F3EEE6",
-    fontFamily: type.sansMed,
-    letterSpacing: 1.8,
-    textTransform: "uppercase",
-    fontSize: 13,
-  },
-  meta: { fontFamily: type.sans, color: theme.mute },
+  meta: { fontFamily: type.sans, fontSize: 14, color: theme.mute },
+  notice: { fontFamily: type.sans, fontSize: 13, color: theme.warn },
+  row: { gap: 8, paddingRight: 8 },
 });

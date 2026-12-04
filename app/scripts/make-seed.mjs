@@ -42,15 +42,14 @@ mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 420, height: 880 } });
 await page.goto(url);
-await page.getByText("Enter").click();
-await settle(page, "wardrobe");
+await settle(page, "your pieces");
 
 const items = [];
 for (const photo of photos) {
-  await page.getByText("Add", { exact: true }).click();
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("Choose a photo").click()]);
+  await page.getByLabel("Add pieces").click();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("Choose an outfit photo").click()]);
   await chooser.setFiles(photo);
-  await settle(page, "save to closet|nothing found");
+  await settle(page, "save \\d+ pieces? to closet|nothing found");
   const drafts = await page.evaluate(() => globalThis.__wardrobe.drafts);
   for (const draft of drafts) {
     const file = `item-${String(items.length + 1).padStart(2, "0")}.png`;
@@ -66,9 +65,14 @@ for (const photo of photos) {
     });
   }
   console.log(`${photo}: ${drafts.map((draft) => `${draft.category}/${draft.colors[0]}`).join(", ") || "nothing"}`);
-  if (drafts.length) await page.getByText("Save to closet").click();
-  else await page.getByText("Closet", { exact: true }).click().catch(() => {});
-  await settle(page, "build a look");
+  if (drafts.length) {
+    await page.getByText(/Save \d+ pieces? to closet/).click();
+  } else {
+    // Back to the add screen, then back to the closet.
+    await page.getByLabel("Back").click();
+    await page.getByLabel("Back").click();
+  }
+  await settle(page, "your pieces");
 }
 
 let avatar;
