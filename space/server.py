@@ -18,6 +18,9 @@ POST /api/tryon   JSON {person, top, bottom?, top_name, bottom_name?}, images as
 POST /api/avatar  body: a photo or cutout of the person
                   reply: a PNG with transparency, the same size as the photo: the
                   person redrawn as the app's illustrated figure in plain basics
+POST /api/turnaround  body: the figure (a cutout, ideally the drawn one)
+                  reply: a JPEG strip of 8 views on white, 768x1024 each, front first and
+                  then round clockwise; X-Frames gives the count
 Studio and try-on take style=illustrated (the default) or style=photo.
 GET  /api/health  reply: {"ok": true, ...}
 """
@@ -311,6 +314,56 @@ async def avatar_route(request: Request) -> Response:
     )
 
 
+FRAME = (768, 1024)
+
+
+def staged(figure_image: Image.Image) -> Image.Image:
+    """The figure on a white 3:4 card, standing on the same line in every frame."""
+    rgba = trimmed(figure_image.convert("RGBA"), 0) if figure_image.mode in ("RGBA", "LA", "P") else figure_image.convert("RGBA")
+    k = min(FRAME[0] * 0.8 / rgba.width, FRAME[1] * 0.9 / rgba.height)
+    rgba = rgba.resize((max(1, round(rgba.width * k)), max(1, round(rgba.height * k))), Image.LANCZOS)
+    card = Image.new("RGB", FRAME, (255, 255, 255))
+    card.paste(rgba, ((FRAME[0] - rgba.width) // 2, FRAME[1] - rgba.height - round(FRAME[1] * 0.04)), rgba)
+    return card
+
+
+def turnaround(figure_image: Image.Image) -> Image.Image:
+    from gradio_client import handle_file
+
+    with tempfile.NamedTemporaryFile(suffix=".png") as source:
+        staged(figure_image).save(source.name, "PNG")
+        result = gpu_client().predict(handle_file(source.name), 0, api_name="/turnaround")
+    return Image.open(result_path(result)).convert("RGB")
+
+
+async def turnaround_route(request: Request) -> Response:
+    body = await request.body()
+    if not body or len(body) > MAX_BYTES:
+        return JSONResponse({"error": "send one image up to 12 MB"}, status_code=400)
+    try:
+        image = Image.open(io.BytesIO(body))
+        image.load()
+    except Exception:
+        return JSONResponse({"error": "not an image"}, status_code=400)
+    started = time.time()
+    try:
+        strip = await run_in_threadpool(turnaround, image)
+    except Exception as error:
+        print("turnaround failed:", repr(error)[:500], flush=True)
+        return JSONResponse({"error": "the turntable step failed", "detail": str(error)[:300]}, status_code=502)
+    buffer = io.BytesIO()
+    strip.save(buffer, "JPEG", quality=88)
+    return Response(
+        buffer.getvalue(),
+        media_type="image/jpeg",
+        headers={
+            "X-Frames": str(max(1, round(strip.width / (strip.height * FRAME[0] / FRAME[1])))),
+            "X-Turn-Seconds": f"{time.time() - started:.1f}",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 async def health(_: Request) -> Response:
     return JSONResponse({"ok": True, "model": os.path.basename(MODEL), "loaded": _session is not None})
 
@@ -394,7 +447,9 @@ def redraw_seed() -> None:
         try:
             source = Image.open(os.path.join(folder, job["source"]))
             source.load()
-            if job.get("figure"):
+            if job.get("turn"):
+                out = turnaround(source)
+            elif job.get("figure"):
                 out = figure(source)
             else:
                 out = studio(source, job.get("kind", ""), "", "illustrated", 0, job.get("garment"))
@@ -427,6 +482,7 @@ routes = [
     Route("/api/studio", studio_route, methods=["POST"]),
     Route("/api/tryon", tryon_route, methods=["POST"]),
     Route("/api/avatar", avatar_route, methods=["POST"]),
+    Route("/api/turnaround", turnaround_route, methods=["POST"]),
     Route("/api/health", health, methods=["GET"]),
 ]
 if os.path.isdir(STATIC):
@@ -434,6 +490,6 @@ if os.path.isdir(STATIC):
 
 app = Starlette(
     routes=routes,
-    middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], expose_headers=["X-Matte-Seconds", "X-Studio-Seconds", "X-Tryon-Seconds", "X-Avatar-Seconds"])],
+    middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], expose_headers=["X-Matte-Seconds", "X-Studio-Seconds", "X-Tryon-Seconds", "X-Avatar-Seconds", "X-Frames", "X-Turn-Seconds"])],
     lifespan=lifespan,
 )

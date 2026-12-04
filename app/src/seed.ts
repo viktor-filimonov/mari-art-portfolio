@@ -9,7 +9,7 @@ import type { Avatar, Item, Slots, Tag } from "./types";
 
 type SeedFile = {
   items: (Tag & { file: string; drawnFile?: string; kind?: Item["kind"]; fit?: { w: number; h: number } })[];
-  avatar?: { file: string; baseFile?: string; drawnFile?: string; size: { w: number; h: number }; slots: Slots };
+  avatar?: { file: string; baseFile?: string; drawnFile?: string; turnFile?: string; turnFrames?: number; size: { w: number; h: number }; slots: Slots };
 };
 
 export async function loadSeed(ownerId: string): Promise<{ items: Item[]; avatar: Avatar | null } | null> {
@@ -47,6 +47,7 @@ export async function loadSeed(ownerId: string): Promise<{ items: Item[]; avatar
           drawnUri: drawn,
           photoUri: root + figure.file,
           photoBaseUri: photoBase,
+          turn: figure.turnFile ? { uri: root + figure.turnFile, frames: figure.turnFrames ?? 8 } : undefined,
         }
       : null;
     return { items, avatar };

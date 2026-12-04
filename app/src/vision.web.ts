@@ -688,6 +688,8 @@ export type LookPiece = { uri: string; name: string };
 /** How the server draws: the app's own illustrated look, or photographic. */
 export type DrawStyle = "illustrated" | "photo";
 
+type Turn = { uri: string; frames: number };
+
 async function asDataUrl(uri: string, maxSide = 1024): Promise<string> {
   if (uri.startsWith("data:")) return uri;
   const image = await loadImage(uri);
@@ -808,6 +810,91 @@ export async function drawFigure(cutoutUri: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * The figure drawn from all round (the GPU Space's camera LoRA): a strip of
+ * views on white, front first. Null without a server.
+ */
+export async function turnAround(figureUri: string): Promise<Turn | null> {
+  if (!serverAvailable()) return null;
+  try {
+    const image = await loadImage(figureUri);
+    const [canvas, ctx] = canvasOf(image.naturalWidth, image.naturalHeight);
+    ctx.drawImage(image, 0, 0);
+    const body = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!body) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 300_000);
+    const response = await fetch(base(CUTOUT_URL.replace(/matte$/, "turnaround")), {
+      method: "POST",
+      body,
+      headers: { "Content-Type": "image/png" },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!response.ok) return null;
+    const frames = Number(response.headers.get("X-Frames")) || 8;
+    return { uri: await readAsDataUrl(await response.blob()), frames };
+  } catch {
+    return null;
+  }
+}
+
+const keyed = new Map<string, Promise<string>>();
+
+/**
+ * The white around a drawing made see-through: a flood fill from the edges
+ * over near-white pixels, so whites inside the figure stay. Cached per image.
+ */
+export function clearWhite(uri: string): Promise<string> {
+  const known = keyed.get(uri);
+  if (known) return known;
+  const made = (async () => {
+    const image = await loadImage(uri);
+    const w = image.naturalWidth;
+    const h = image.naturalHeight;
+    const [canvas, ctx] = canvasOf(w, h);
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h);
+    const px = data.data;
+    const light = (at: number) => Math.min(px[at * 4], px[at * 4 + 1], px[at * 4 + 2]);
+    const seen = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+    let head = 0;
+    let tail = 0;
+    const push = (at: number) => {
+      if (!seen[at] && light(at) >= 236) {
+        seen[at] = 1;
+        queue[tail++] = at;
+      }
+    };
+    for (let x = 0; x < w; x++) {
+      push(x);
+      push((h - 1) * w + x);
+    }
+    for (let y = 0; y < h; y++) {
+      push(y * w);
+      push(y * w + w - 1);
+    }
+    while (head < tail) {
+      const at = queue[head++];
+      const x = at % w;
+      if (x > 0) push(at - 1);
+      if (x < w - 1) push(at + 1);
+      if (at >= w) push(at - w);
+      if (at < w * (h - 1)) push(at + w);
+    }
+    for (let at = 0; at < w * h; at++) {
+      if (seen[at]) {
+        // Soft edge: the lighter the pixel, the more see-through.
+        px[at * 4 + 3] = Math.round(255 * Math.min(1, Math.max(0, (255 - light(at)) / 19)));
+      }
+    }
+    ctx.putImageData(data, 0, 0);
+    return canvas.toDataURL("image/png");
+  })().catch(() => uri);
+  keyed.set(uri, made);
+  return made;
 }
 
 /** A clean card: the cutout centred on a light plate with a soft floor shadow. */

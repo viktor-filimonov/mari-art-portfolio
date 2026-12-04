@@ -45,3 +45,11 @@ export async function renderLook(_personUri: string, _pieces: LookPiece[], _styl
 export async function studioPlate(_uri: string): Promise<string | null> {
   return null;
 }
+
+export async function turnAround(_figureUri: string): Promise<{ uri: string; frames: number } | null> {
+  return null;
+}
+
+export async function clearWhite(uri: string): Promise<string> {
+  return uri;
+}

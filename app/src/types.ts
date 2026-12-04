@@ -70,6 +70,9 @@ export type Outfit = {
   avatarId?: string;
 };
 
+/** Views of the figure all round, side by side in one image, front first, then clockwise. */
+export type Turn = { uri: string; frames: number };
+
 export type Avatar = {
   id: string;
   ownerId: string;
@@ -88,6 +91,8 @@ export type Avatar = {
   /** The photo cutout and its toned-down base, kept to switch back to them. */
   photoUri?: string;
   photoBaseUri?: string;
+  /** The drawn figure from all round, for the turntable. */
+  turn?: Turn;
 };
 
 export type Box = { x: number; y: number; w: number; h: number };

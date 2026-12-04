@@ -1,7 +1,88 @@
-import { useEffect, useRef } from "react";
-import { Animated, Easing, Image, Platform, StyleSheet, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Easing, Image, PanResponder, Platform, StyleSheet, View } from "react-native";
 import { shadow } from "./theme";
-import type { Avatar, Box, Category, Item, Slots } from "./types";
+import type { Avatar, Box, Category, Item, Slots, Turn } from "./types";
+import { clearWhite } from "./vision";
+
+/** One view every this many ms while nobody holds the figure. */
+const STEP_MS = 700;
+/** A drag this many px long turns the figure one view. */
+const DRAG_PX = 34;
+const FRAME_ASPECT = 0.75;
+/** The figure stands in the middle of each 3:4 view; this much of the width is shown. */
+const SHOWN = 0.62;
+
+/**
+ * The figure from all round: views cross-fade one into the next on their
+ * own, and a sideways drag turns it by hand.
+ */
+function Turntable({ turn, height, still }: { turn: Turn; height: number; still?: string }) {
+  const [uri, setUri] = useState<string | null>(null);
+  const [index, setIndex] = useState(0);
+  const indexRef = useRef(0);
+  indexRef.current = index;
+  const held = useRef<number | null>(null);
+  const restUntil = useRef(0);
+  const n = Math.max(1, turn.frames);
+  const width = Math.round(height * FRAME_ASPECT);
+  const shown = Math.round(width * SHOWN);
+  const inset = Math.round((width - shown) / 2);
+
+  useEffect(() => {
+    let live = true;
+    setUri(null);
+    void clearWhite(turn.uri).then((clear) => live && setUri(clear));
+    return () => {
+      live = false;
+    };
+  }, [turn.uri]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (held.current === null && Date.now() > restUntil.current) setIndex((at) => (at + 1) % n);
+    }, STEP_MS);
+    return () => clearInterval(timer);
+  }, [n]);
+
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_, move) => Math.abs(move.dx) > 4,
+        onPanResponderGrant: () => {
+          held.current = indexRef.current;
+        },
+        onPanResponderMove: (_, move) => {
+          // Dragging right turns the figure's front to the right.
+          const start = held.current ?? indexRef.current;
+          setIndex((((start - Math.round(move.dx / DRAG_PX)) % n) + n) % n);
+        },
+        onPanResponderRelease: () => {
+          held.current = null;
+          restUntil.current = Date.now() + 2500;
+        },
+        onPanResponderTerminate: () => {
+          held.current = null;
+          restUntil.current = Date.now() + 2500;
+        },
+      }),
+    [n],
+  );
+
+  return (
+    <View {...responder.panHandlers} style={[styles.turntable, { width: shown, height }]} accessibilityLabel="Turn the figure">
+      {uri
+        ? Array.from({ length: n }, (_, k) => (
+            <View key={k} style={[styles.view, { width: shown, height, opacity: k === index ? 1 : 0 }, fade]} pointerEvents="none">
+              <Image source={{ uri }} style={{ width: width * n, height, marginLeft: -k * width - inset }} resizeMode="stretch" />
+            </View>
+          ))
+        : still ? <Image source={{ uri: still }} style={{ width: shown, height: height * 0.92, marginTop: height * 0.04 }} resizeMode="contain" /> : null}
+    </View>
+  );
+}
+
+const fade = { transitionProperty: "opacity", transitionDuration: "320ms", transitionTimingFunction: "ease-in-out" } as never;
 
 const TURN_MS = 18000;
 /** Figure box is this many times narrower than tall. */
@@ -100,8 +181,11 @@ export function Podium({
   previewUri,
   worn,
   height = BASE_H,
+  views,
 }: {
   avatar?: Avatar | null;
+  /** Views from all round: the figure turns, and can be turned by hand. */
+  views?: Turn;
   /** A photo not yet cut out, shown as is. */
   previewUri?: string;
   worn: Item[];
@@ -184,6 +268,20 @@ export function Podium({
     </View>
   );
 
+  if (views) {
+    // The views are drawn on 3:4 cards with the figure standing near the bottom edge.
+    const cardH = Math.round(FIGURE_H * 1.08);
+    return (
+      <View style={[styles.stage, { height: FIGURE_H + Math.round(discH * 0.55), width: Math.max(discW, Math.round(cardH * FRAME_ASPECT * SHOWN)) }]}>
+        <View style={[styles.disc, { width: discW, height: discH }]} />
+        <View style={[styles.contact, { width: FIGURE_W * 0.62, height: discH * 0.26, bottom: discH * 0.42 }]} />
+        <View style={{ position: "absolute", bottom: Math.round(discH * 0.5) - Math.round(cardH * 0.04) }}>
+          <Turntable turn={views} height={cardH} still={previewUri ?? avatar?.cutoutUri} />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.stage, { height: FIGURE_H + Math.round(discH * 0.55) }]}>
       <View style={[styles.disc, { width: discW, height: discH }]} />
@@ -223,6 +321,8 @@ const FORM = "#DCD9D4";
 
 const styles = StyleSheet.create({
   stage: { alignItems: "center", justifyContent: "flex-start" },
+  turntable: { overflow: "hidden", cursor: "grab", touchAction: "pan-y" } as never,
+  view: { position: "absolute", left: 0, top: 0 },
   figure: { alignItems: "center", justifyContent: "flex-end" },
   backLayer: { position: "absolute", left: 0, top: 0 },
   hiddenBack: { opacity: 0 },

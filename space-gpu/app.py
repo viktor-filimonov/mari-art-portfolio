@@ -75,6 +75,12 @@ else:
     pipe.load_lora_weights(
         "prithivMLmods/QIE-2511-Extract-Outfit", weight_name="QIE-2511-Extract-Outfit-4200.safetensors", adapter_name="extract"
     )
+    # fal's camera LoRA (Apache-2.0): 8 views around the subject, for the turntable.
+    pipe.load_lora_weights(
+        "fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA",
+        weight_name="qwen-image-edit-2511-multiple-angles-lora.safetensors",
+        adapter_name="angles",
+    )
 
 pipe.to("cuda")
 print(f"Loaded backend: {BACKEND}", flush=True)
@@ -244,6 +250,46 @@ def tryon(
     return edit(images, prompt, person.width, person.height, seed, "low quality, blurry, distorted, extra limbs, text, watermark")
 
 
+# The camera goes once round the figure, clockwise from the front.
+ANGLES = (
+    "front-right quarter view",
+    "right side view",
+    "back-right quarter view",
+    "back view",
+    "back-left quarter view",
+    "left side view",
+    "front-left quarter view",
+)
+
+
+@spaces.GPU(duration=150, size="xlarge")
+def turnaround(image: Image.Image, seed: int = 0) -> Image.Image:
+    """Eight views of the figure in one strip, left to right: the front as given, then round clockwise."""
+    if image is None:
+        raise gr.Error("Send a figure.")
+    if BACKEND == "klein":
+        raise gr.Error("The turntable needs the qwen backend.")
+    front = fit(image)
+    frames = [front]
+    pipe.set_adapters(["lightning", "angles"], adapter_weights=[1.0, 0.9])
+    for angle in ANGLES:
+        frames.append(
+            pipe(
+                image=[front],
+                prompt=f"<sks> {angle} eye-level shot medium shot",
+                width=front.width,
+                height=front.height,
+                num_inference_steps=8,
+                true_cfg_scale=1.0,
+                generator=generator(seed),
+            ).images[0]
+        )
+    strip = Image.new("RGB", (front.width * len(frames), front.height), "white")
+    for at, frame in enumerate(frames):
+        strip.paste(frame.convert("RGB").resize(front.size), (at * front.width, 0))
+    return strip
+
+
 with gr.Blocks(title="Wardrobe GPU") as demo:
     gr.Markdown(f"Generative steps for the Wardrobe app (backend: {BACKEND}). Used through the API by the wardrobe server.")
     with gr.Tab("Try-off"):
@@ -260,6 +306,12 @@ with gr.Blocks(title="Wardrobe GPU") as demo:
             fig_out = gr.Image(type="pil", label="Figure")
         fig_seed = gr.Number(value=0, precision=0, label="Seed (-1 random)")
         gr.Button("Draw").click(avatar, [fig_in, fig_seed], fig_out, api_name="avatar")
+    with gr.Tab("Turntable"):
+        with gr.Row():
+            turn_in = gr.Image(type="pil", label="Figure, front")
+            turn_out = gr.Image(type="pil", label="Eight views")
+        turn_seed = gr.Number(value=0, precision=0, label="Seed (-1 random)")
+        gr.Button("Turn").click(turnaround, [turn_in, turn_seed], turn_out, api_name="turnaround")
     with gr.Tab("Try-on"):
         with gr.Row():
             on_person = gr.Image(type="pil", label="Person")

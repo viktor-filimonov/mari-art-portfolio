@@ -7,7 +7,8 @@ import { useStore } from "../store";
 import { radius, theme, type } from "../theme";
 import type { Category, Item } from "../types";
 import { Card, Chip, Eyebrow, GhostButton, IconButton, ItemCard, PrimaryButton, SearchField, Tabs, Thumb, Working } from "../ui";
-import { renderLook, serverAvailable } from "../vision";
+import type { Turn } from "../types";
+import { renderLook, serverAvailable, turnAround } from "../vision";
 
 /** Putting a piece on takes off whatever it cannot be worn with. */
 function putOn(current: Item[], item: Item): Item[] {
@@ -40,6 +41,8 @@ export function TryOnScreen() {
   const [failed, setFailed] = useState<Record<string, true>>({});
   const [showRender, setShowRender] = useState(true);
   const [rendering, setRendering] = useState<string | null>(null);
+  // Each drawn look from all round, once it has been turned.
+  const [turns, setTurns] = useState<Record<string, Turn>>({});
 
   // Arriving from Today or Looks with an outfit to put on.
   useEffect(() => {
@@ -93,6 +96,11 @@ export function TryOnScreen() {
     if (uri) {
       setRenders((current) => ({ ...current, [key]: uri }));
       setShowRender(true);
+      if (avatar.drawn) {
+        void turnAround(uri).then((turn) => {
+          if (turn) setTurns((current) => ({ ...current, [key]: turn }));
+        });
+      }
     } else {
       setFailed((current) => ({ ...current, [key]: true }));
     }
@@ -164,7 +172,13 @@ export function TryOnScreen() {
           disabled={worn.length === 0}
         />
       </View>
-      <Podium avatar={avatar} worn={renderedNow || drawnMode ? [] : worn} previewUri={renderedNow} height={figureHeight} />
+      <Podium
+        avatar={avatar}
+        worn={renderedNow || drawnMode ? [] : worn}
+        previewUri={renderedNow}
+        height={figureHeight}
+        views={drawnMode ? (worn.length ? turns[lookKey] : avatar?.turn) : undefined}
+      />
       {drawingThis && drawnMode ? (
         <View style={styles.drawing}>
           <Working label="Dressing your figure, about a minute" />
