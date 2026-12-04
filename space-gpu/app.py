@@ -127,7 +127,8 @@ def edit(images: list[Image.Image], prompt: str, width: int, height: int, seed, 
 def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
     return edit(
         [shot],
-        f"Redraw this {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details. "
+        f"Redraw this {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details, "
+        "and the true look of its fabric: knit, cotton and wool stay matte, with no glossy highlights. "
         "The garment alone, centred, on a plain white background, no person, no text.",
         shot.width,
         shot.height,
