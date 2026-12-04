@@ -25,6 +25,16 @@ import spaces
 import torch
 from PIL import Image
 
+# The Space runtime installs its own OpenTelemetry logger provider, whose
+# get_logger does not take FastAPI's arguments, so every request (Gradio's
+# own startup check included) fails. This app needs none of that telemetry.
+try:
+    from fastapi.telemetry._asgi import NativeTelemetry
+
+    NativeTelemetry.enabled = lambda self: False
+except ImportError:
+    pass
+
 BACKEND = os.environ.get("BACKEND", "qwen").lower()
 TOKEN = os.environ.get("HF_TOKEN")
 
