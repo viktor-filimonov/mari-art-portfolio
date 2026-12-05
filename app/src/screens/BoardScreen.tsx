@@ -101,7 +101,7 @@ type Gesture = {
 
 export function BoardScreen() {
   const { items, openShot } = useStore();
-  const [mode, setMode] = useState<"dress" | "canvas" | "boards">("dress");
+  const [mode, setMode] = useState<"dress" | "canvas" | "boards">("canvas");
   const { width, height } = useWindowDimensions();
   const wide = width >= 980;
 
@@ -229,7 +229,7 @@ export function BoardScreen() {
   // The board on screen: its scale, and the gestures on it.
   const [area, setArea] = useState({ w: 0, h: 0 });
   const onArea = (event: LayoutChangeEvent) => setArea({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height });
-  const scale = area.w ? Math.min(area.w / BW, wide ? area.h / BH : Infinity) : 0;
+  const scale = area.w && area.h ? Math.min(area.w / BW, area.h / BH) : 0;
   const boardRef = useRef<unknown>(null);
   const live = useRef({ els, scale, selected, commit });
   live.current = { els, scale, selected, commit };
@@ -504,7 +504,7 @@ export function BoardScreen() {
   const s = scale;
   const dark = board.bg === "#1C1C1E";
   const boardView = (
-    <View style={[styles.area, wide ? styles.areaWide : null]} onLayout={onArea}>
+    <View style={[styles.area, styles.areaWide]} onLayout={onArea}>
       {s ? (
         <View
           ref={boardRef as never}
@@ -571,7 +571,7 @@ export function BoardScreen() {
               <Text style={styles.blankText}>
                 {wide
                   ? "Tap pieces on the left to add them. Drag to move, pull a corner to scale, the dot to turn. Paste any picture."
-                  : "Tap pieces below to add them. Drag to move, pinch to scale and turn."}
+                  : "Tap a piece in your closet below to add it. Drag to move it, pull a corner to scale, the dot to turn, or pinch with two fingers."}
               </Text>
             </View>
           ) : null}
@@ -806,23 +806,26 @@ export function BoardScreen() {
   } else {
     body = (
       <>
-        <ScrollView contentContainerStyle={styles.narrow} showsVerticalScrollIndicator={false}>
-          <View style={styles.pad}>{boardsRow}</View>
-          {toolbar}
-          <View style={styles.pad}>{boardView}</View>
-          <View style={styles.pad}>
+        {/* On a phone the board fits the screen, with the closet always in reach below it. */}
+        <View style={styles.phoneHead}>{boardsRow}</View>
+        {toolbar}
+        <View style={styles.phoneBoard}>
+          {boardView}
+          {worn.length ? (
+            <Pressable onPress={() => setSheet(true)} style={styles.fab} accessibilityRole="button">
+              <Icon name="user" size={18} color={theme.onInk} />
+              <Text style={styles.fabText}>Try on</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        <View style={styles.tray}>
+          <View style={styles.trayTabs}>
             <Tabs items={tabs} value={category} onChange={setCategory} />
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.fixed} contentContainerStyle={styles.shelfStrip}>
-            {shelf.map((item) => shelfCard(item, 78))}
+            {shelf.map((item) => shelfCard(item, 58))}
           </ScrollView>
-        </ScrollView>
-        {worn.length ? (
-          <Pressable onPress={() => setSheet(true)} style={styles.fab} accessibilityRole="button">
-            <Icon name="user" size={18} color={theme.onInk} />
-            <Text style={styles.fabText}>Try on</Text>
-          </Pressable>
-        ) : null}
+        </View>
         <Modal visible={sheet} transparent animationType="slide" onRequestClose={() => setSheet(false)}>
           <Pressable style={styles.veil} onPress={() => setSheet(false)}>
             <Pressable style={styles.sheet} onPress={() => undefined}>
@@ -888,8 +891,8 @@ const styles = StyleSheet.create({
     boxShadow: "0 6px 16px rgba(28,28,30,0.04)",
     zIndex: 2,
   },
-  segTab: { flex: 1, alignItems: "center", paddingTop: 16 },
-  segText: { fontFamily: type.sansMed, fontSize: 17, color: theme.mute, paddingBottom: 12 },
+  segTab: { flex: 1, alignItems: "center", paddingTop: 13 },
+  segText: { fontFamily: type.sansMed, fontSize: 16, color: theme.mute, paddingBottom: 10 },
   segTextOn: { fontFamily: type.sansSemi, color: theme.ink },
   segRule: { height: 2.5, width: "100%", maxWidth: 220, backgroundColor: "transparent" },
   segRuleOn: { backgroundColor: theme.ink },
@@ -930,6 +933,18 @@ const styles = StyleSheet.create({
 
   area: { width: "100%", alignItems: "center", justifyContent: "flex-start" },
   areaWide: { flex: 1 },
+  phoneHead: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 2 },
+  phoneBoard: { flex: 1, paddingHorizontal: 12, paddingVertical: 8 },
+  tray: {
+    backgroundColor: theme.card,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingTop: 6,
+    paddingBottom: 12,
+    gap: 6,
+    boxShadow: "0 -8px 24px rgba(28,28,30,0.06)",
+  },
+  trayTabs: { paddingHorizontal: 16 },
   board: {
     position: "relative",
     overflow: "hidden",
