@@ -3,6 +3,7 @@ import { Image } from "react-native";
 import { todayISO } from "./copy";
 import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
+import { keep, recall } from "./keep";
 import { loadSeed } from "./seed";
 import type { Avatar, Category, ColorName, Draft, Item, Outfit, Photo, Picked, ScreenName, Tag } from "./types";
 import { analyze, clearWhite, drawFigure, serverAvailable, studioPlate, studioShot, visionAvailable } from "./vision";
@@ -115,21 +116,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [wearNext, setWearNext] = useState<string[]>([]);
   const [shot, setShot] = useState<Picked | null>(null);
 
-  // No sign-in: the closet lives on this device.
-  // A build may ship its own closet next to the page (./seed/seed.json);
+  // No sign-in: the closet lives on this device, kept between visits.
+  // The first time, a build may ship its own closet next to the page (./seed/seed.json);
   // otherwise it opens on the drawn samples.
   useEffect(() => {
     let live = true;
-    void loadSeed(ownerId).then((seed) => {
+    void (async () => {
+      const kept = await recall<{ items: Item[]; outfits: Outfit[]; avatar: Avatar | null }>("closet");
+      if (kept?.items?.length) {
+        if (!live) return;
+        setItems(kept.items);
+        setOutfits(kept.outfits ?? []);
+        setAvatar(kept.avatar ?? null);
+        setReady(true);
+        return;
+      }
+      const seed = await loadSeed(ownerId);
       if (!live) return;
       setItems(seed ? seed.items : seedCloset(ownerId));
       setAvatar(seed ? seed.avatar : null);
       setReady(true);
-    });
+    })();
     return () => {
       live = false;
     };
   }, []);
+
+  // Each change to the closet is kept, a moment after it settles.
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => void keep("closet", { items, outfits, avatar }), 800);
+    return () => clearTimeout(timer);
+  }, [ready, items, outfits, avatar]);
 
   const ingest = async (assets: Picked[]) => {
     setBusy(true);

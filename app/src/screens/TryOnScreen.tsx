@@ -9,6 +9,7 @@ import type { Category, Item } from "../types";
 import { Card, Chip, Eyebrow, GhostButton, IconButton, ItemCard, PrimaryButton, SearchField, Tabs, Thumb, Working } from "../ui";
 import type { Turn } from "../types";
 import { clearWhite, renderLook, serverAvailable, turnAround } from "../vision";
+import { keep, recall } from "../keep";
 
 /** Putting a piece on takes off whatever it cannot be worn with. */
 function putOn(current: Item[], item: Item): Item[] {
@@ -27,6 +28,9 @@ const slots: { label: string; icon: IconName; holds: Category[] }[] = [
   { label: "Bag", icon: "bag", holds: ["bag", "accessory"] },
 ];
 
+/** Bumped when the drawing itself changes, so looks kept from before are drawn afresh. */
+const LOOKS_VERSION = "v2";
+
 export function TryOnScreen() {
   const { items, avatar, adapter, saveOutfit, setScreen, wearNext, setWearNext, drawAvatar, showDrawnFigure, busy, progress } =
     useStore();
@@ -44,6 +48,27 @@ export function TryOnScreen() {
   const [inFlight, setInFlight] = useState<Record<string, true>>({});
   // Each drawn look from all round, once it has been turned.
   const [turns, setTurns] = useState<Record<string, Turn>>({});
+
+  // Drawn looks and turntables are kept on this device: a look drawn once is never drawn again.
+  const [recalled, setRecalled] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([recall<Record<string, string>>("looks"), recall<Record<string, Turn>>("turns")]).then(([looks, turned]) => {
+      if (!live) return;
+      if (looks) setRenders((current) => ({ ...looks, ...current }));
+      if (turned) setTurns((current) => ({ ...turned, ...current }));
+      setRecalled(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (recalled) void keep("looks", renders);
+  }, [recalled, renders]);
+  useEffect(() => {
+    if (recalled) void keep("turns", turns);
+  }, [recalled, turns]);
 
   // Arriving from Today or Looks with an outfit to put on.
   useEffect(() => {
@@ -73,7 +98,8 @@ export function TryOnScreen() {
   });
 
   // A drawn look belongs to the figure it was drawn on.
-  const lookKey = `${avatar?.id ?? ""}:${avatar?.drawn ? "drawn" : "photo"}:${worn.map((item) => item.id).sort().join("+")}`;
+  const figurePrint = avatar ? `${avatar.cutoutUri.length}${avatar.cutoutUri.slice(-12).replace(/[:+]/g, "")}` : "";
+  const lookKey = `${LOOKS_VERSION}.${avatar?.id ?? ""}.${figurePrint}:${avatar?.drawn ? "drawn" : "photo"}:${worn.map((item) => item.id).sort().join("+")}`;
   const drawnMode = Boolean(avatar?.drawn) && serverAvailable();
   // What the drawing gets: the top or dress first, then bottom, shoes, bag; three at most.
   const order: Category[] = ["dress", "top", "outerwear", "bottom", "shoes", "bag", "accessory"];
@@ -134,7 +160,7 @@ export function TryOnScreen() {
   };
 
   // With the drawn figure there is no collage: the figure is redrawn in each look once the choice settles.
-  const waiting = drawnMode && canRender && !renders[lookKey] && !failed[lookKey];
+  const waiting = drawnMode && recalled && canRender && !renders[lookKey] && !failed[lookKey];
   useEffect(() => {
     if (!waiting || inFlight[lookKey]) return;
     const timer = setTimeout(() => void render(), 700);
