@@ -846,8 +846,8 @@ const keyed = new Map<string, Promise<string>>();
  * The white around a drawing made see-through: a flood fill from the edges
  * over near-white pixels, so whites inside the figure stay. Cached per image.
  */
-export function clearWhite(uri: string): Promise<string> {
-  const known = keyed.get(uri);
+export function clearWhite(uri: string, trim = false): Promise<string> {
+  const known = keyed.get(`${trim ? "t" : "f"}${uri}`);
   if (known) return known;
   const made = (async () => {
     const image = await loadImage(uri);
@@ -891,9 +891,31 @@ export function clearWhite(uri: string): Promise<string> {
       }
     }
     ctx.putImageData(data, 0, 0);
-    return canvas.toDataURL("image/png");
+    if (!trim) return canvas.toDataURL("image/png");
+    // Cropped to the figure, with a thin margin, so it stands where a cutout would.
+    let x0 = w;
+    let y0 = h;
+    let x1 = -1;
+    let y1 = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (px[(y * w + x) * 4 + 3] > 24) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+    }
+    if (x1 < 0) return canvas.toDataURL("image/png");
+    const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
+    const left = Math.max(0, x0 - pad);
+    const top = Math.max(0, y0 - pad);
+    const [crop, cropCtx] = canvasOf(Math.min(w, x1 + pad + 1) - left, Math.min(h, y1 + pad + 1) - top);
+    cropCtx.drawImage(canvas, -left, -top);
+    return crop.toDataURL("image/png");
   })().catch(() => uri);
-  keyed.set(uri, made);
+  keyed.set(`${trim ? "t" : "f"}${uri}`, made);
   return made;
 }
 

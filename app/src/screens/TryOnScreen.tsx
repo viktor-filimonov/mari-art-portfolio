@@ -8,7 +8,7 @@ import { radius, theme, type } from "../theme";
 import type { Category, Item } from "../types";
 import { Card, Chip, Eyebrow, GhostButton, IconButton, ItemCard, PrimaryButton, SearchField, Tabs, Thumb, Working } from "../ui";
 import type { Turn } from "../types";
-import { renderLook, serverAvailable, turnAround } from "../vision";
+import { clearWhite, renderLook, serverAvailable, turnAround } from "../vision";
 
 /** Putting a piece on takes off whatever it cannot be worn with. */
 function putOn(current: Item[], item: Item): Item[] {
@@ -40,7 +40,8 @@ export function TryOnScreen() {
   const [renders, setRenders] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, true>>({});
   const [showRender, setShowRender] = useState(true);
-  const [rendering, setRendering] = useState<string | null>(null);
+  // Looks being drawn right now; a new look does not wait for an older one.
+  const [inFlight, setInFlight] = useState<Record<string, true>>({});
   // Each drawn look from all round, once it has been turned.
   const [turns, setTurns] = useState<Record<string, Turn>>({});
 
@@ -84,19 +85,26 @@ export function TryOnScreen() {
   const pieceName = (item: Item) => `${colorLabel[item.colors[0]]} ${item.kind ?? categoryLabel[item.category]}`.toLowerCase();
 
   const render = async () => {
-    if (!avatar || !lookPieces.length || rendering) return;
+    if (!avatar || !lookPieces.length || inFlight[lookKey]) return;
     const key = lookKey;
-    setRendering(key);
-    const uri = await renderLook(
+    const drawn = Boolean(avatar.drawn);
+    setInFlight((current) => ({ ...current, [key]: true }));
+    const answer = await renderLook(
       avatar.cutoutUri,
       lookPieces.map((item) => ({ uri: item.cropUri, name: pieceName(item) })),
-      avatar.drawn ? "illustrated" : "photo",
+      drawn ? "illustrated" : "photo",
     );
-    setRendering(null);
+    // A drawing comes back on white; the white around the figure is cleared here.
+    const uri = answer && drawn ? await clearWhite(answer, true) : answer;
+    setInFlight((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
     if (uri) {
       setRenders((current) => ({ ...current, [key]: uri }));
       setShowRender(true);
-      if (avatar.drawn) {
+      if (drawn) {
         void turnAround(uri).then((turn) => {
           if (turn) setTurns((current) => ({ ...current, [key]: turn }));
         });
@@ -106,21 +114,22 @@ export function TryOnScreen() {
     }
   };
 
-  // With the drawn figure there is no collage: the figure is redrawn in each look, a moment after it settles.
+  // With the drawn figure there is no collage: the figure is redrawn in each look once the choice settles.
+  const waiting = drawnMode && canRender && !renders[lookKey] && !failed[lookKey];
   useEffect(() => {
-    if (!drawnMode || !canRender || rendering || renders[lookKey] || failed[lookKey]) return;
-    const timer = setTimeout(() => void render(), 1200);
+    if (!waiting || inFlight[lookKey]) return;
+    const timer = setTimeout(() => void render(), 1500);
     return () => clearTimeout(timer);
-    // render reads the same values; listing it would restart the wait on every keystroke.
+    // render reads the same values; listing it would restart the wait on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawnMode, canRender, rendering, renders, failed, lookKey]);
+  }, [waiting, lookKey, inFlight]);
 
   const renderNote = failed[lookKey]
     ? drawnMode
       ? "Could not draw this look right now. Try again in a minute."
       : "Could not draw this look right now. The collage stays."
     : "";
-  const drawingThis = rendering !== null && rendering === lookKey;
+  const drawingThis = waiting || Boolean(inFlight[lookKey]);
 
   const isOn = (item: Item) => worn.some((entry) => entry.id === item.id);
   const toggle = (item: Item) => {
@@ -160,7 +169,7 @@ export function TryOnScreen() {
         <IconButton icon="sparkle" label="Style me" onPress={() => void styleMe()} disabled={items.length === 0} />
         {canDrawFigure ? <IconButton icon="pen" label="Draw my figure" onPress={() => void drawAvatar()} /> : null}
         {canRender && !drawnMode ? (
-          <IconButton icon="image" label="Draw me in this look" onPress={() => void render()} disabled={rendering !== null} />
+          <IconButton icon="image" label="Draw me in this look" onPress={() => void render()} disabled={Boolean(inFlight[lookKey])} />
         ) : null}
         <IconButton
           icon="close"
@@ -231,7 +240,7 @@ export function TryOnScreen() {
           </View>
         );
       })}
-      {rendering && !drawnMode ? <Working label="Drawing you in this look, about a minute" /> : null}
+      {inFlight[lookKey] && !drawnMode ? <Working label="Drawing you in this look, about a minute" /> : null}
       {busy && progress ? <Working label={progress} /> : null}
       {canSwitchFigure ? (
         <View style={styles.renderRow}>
@@ -255,7 +264,7 @@ export function TryOnScreen() {
         />
         {canRender && (!drawnMode || failed[lookKey]) ? (
           <GhostButton
-            label={rendering ? "Drawing…" : drawnMode ? "Try drawing again" : "Draw me in this look"}
+            label={inFlight[lookKey] ? "Drawing…" : drawnMode ? "Try drawing again" : "Draw me in this look"}
             icon="image"
             onPress={() => {
               setFailed((current) => {
@@ -265,7 +274,7 @@ export function TryOnScreen() {
               });
               if (!drawnMode) void render();
             }}
-            disabled={rendering !== null}
+            disabled={Boolean(inFlight[lookKey])}
           />
         ) : null}
         {canDrawFigure ? <GhostButton label="Draw my figure" icon="pen" onPress={() => void drawAvatar()} /> : null}

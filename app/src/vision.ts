@@ -50,6 +50,6 @@ export async function turnAround(_figureUri: string): Promise<{ uri: string; fra
   return null;
 }
 
-export async function clearWhite(uri: string): Promise<string> {
+export async function clearWhite(uri: string, _trim?: boolean): Promise<string> {
   return uri;
 }

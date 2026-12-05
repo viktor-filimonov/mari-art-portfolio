@@ -236,8 +236,9 @@ def tryon(
     if style == "illustrated":
         prompt = (
             f"The illustrated figure in image 1 now wears {wear}, replacing the plain basics they wear now. "
-            "Copy each piece's shape, colour, pattern and details exactly, and let the clothes drape naturally on the body; "
-            "a bag hangs from the shoulder or the hand. "
+            "Copy each piece's shape, colour, pattern and details exactly, and let the clothes drape naturally on the body. "
+            + ("The bag hangs from the shoulder or the hand. " if any("bag" in name for _, name in pieces) else "Add nothing that is not in the images: no bag, no jewellery. ")
+            + 
             f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "
             "Full body from head to feet, plain white background, no text."
         )

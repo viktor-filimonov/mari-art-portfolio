@@ -237,7 +237,9 @@ def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str
         images += [None] * (3 - len(images))
         names += [""] * (3 - len(names))
         result = gpu_client().predict(sent("person", person), *images, *names, 0, style, api_name="/tryon")
-    return cut_out(Image.open(result_path(result)))
+    drawn = Image.open(result_path(result))
+    # A drawing comes back on plain white, which the app clears itself; that saves a slow cutout here.
+    return drawn.convert("RGB") if style == "illustrated" else cut_out(drawn)
 
 
 def from_data_url(value: str | None) -> Image.Image | None:
@@ -283,10 +285,13 @@ async def tryon_route(request: Request) -> Response:
     if os.environ.get("LOG_PREVIEWS"):
         log_image("tryon-out", out, time.time() - started)
     buffer = io.BytesIO()
-    out.save(buffer, "PNG")
+    if out.mode == "RGB":
+        out.save(buffer, "JPEG", quality=92)
+    else:
+        out.save(buffer, "PNG")
     return Response(
         buffer.getvalue(),
-        media_type="image/png",
+        media_type="image/jpeg" if out.mode == "RGB" else "image/png",
         headers={"X-Tryon-Seconds": f"{time.time() - started:.1f}", "Cache-Control": "no-store"},
     )
 
