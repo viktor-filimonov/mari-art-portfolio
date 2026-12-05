@@ -150,6 +150,11 @@ def branding(brand: str | None) -> str:
     )
 
 
+STYLES = ("illustrated", "photo")
+
+NEGATIVE = "low quality, blurry, distorted, extra limbs, watermark, person, mannequin head, hands, glossy, plastic shine"
+
+
 def fit(image: Image.Image, long_side: int = 1024) -> Image.Image:
     """RGB, long side `long_side` (small cutouts are scaled up), both sides multiples of 16."""
     image = image.convert("RGB")
