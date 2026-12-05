@@ -775,7 +775,10 @@ export async function studioShot(
       signal: controller.signal,
     }).finally(() => clearTimeout(timer));
     if (!response.ok) return null;
-    return await readAsDataUrl(await response.blob());
+    const blob = await response.blob();
+    const uri = await readAsDataUrl(blob);
+    // A drawing comes back on plain white; the white round the piece is cleared here.
+    return blob.type === "image/jpeg" ? await clearWhite(uri, true) : uri;
   } catch {
     return null;
   }

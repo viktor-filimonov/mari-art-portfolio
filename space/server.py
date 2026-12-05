@@ -318,7 +318,9 @@ def studio(
     with tempfile.NamedTemporaryFile(suffix=".jpg") as source:
         photo.save(source.name, "JPEG", quality=92)
         result = gpu_client().predict(handle_file(source.name), garment, seed, style, api_name="/tryoff")
-    return cut_out(Image.open(result_path(result)))
+    drawn = Image.open(result_path(result))
+    # A drawing comes back on plain white, which the app clears itself; that saves a slow cutout here.
+    return drawn.convert("RGB") if style == "illustrated" else cut_out(drawn)
 
 
 async def studio_route(request: Request) -> Response:
@@ -340,10 +342,10 @@ async def studio_route(request: Request) -> Response:
         print("studio failed:", repr(error)[:500], flush=True)
         return JSONResponse({"error": "the studio step failed", "detail": str(error)[:300]}, status_code=502)
     buffer = io.BytesIO()
-    out.save(buffer, "PNG")
+    out.save(buffer, "JPEG", quality=92) if out.mode == "RGB" else out.save(buffer, "PNG")
     return Response(
         buffer.getvalue(),
-        media_type="image/png",
+        media_type="image/jpeg" if out.mode == "RGB" else "image/png",
         headers={"X-Studio-Seconds": f"{time.time() - started:.1f}", "Cache-Control": "no-store"},
     )
 

@@ -199,7 +199,31 @@ def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
     )
 
 
-@spaces.GPU(duration=120, size="xlarge")
+# The drawn piece in one pass, tuned for speed like try-on: 4 steps on a smaller canvas.
+STUDIO_SIZE = (int(os.environ.get("STUDIO_W", "640")), int(os.environ.get("STUDIO_H", "832")))
+STUDIO_STEPS = int(os.environ.get("STUDIO_STEPS", "4"))
+
+
+def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
+    """Lift the garment off a photo or screenshot and draw it in the app's style, in one edit."""
+    width, height = STUDIO_SIZE
+    return edit(
+        [fit(image, max(width, height))],
+        f"Take only the {garment} from this picture and draw it on its own as {STYLE}: the {garment} alone, complete, "
+        "front view, neatly laid out and centred on a plain white background. Keep its exact shape, cut, colour, "
+        "pattern and details, and the true look of its fabric: knit, cotton and wool stay matte with no highlights; "
+        "satin and silk are smooth, with few soft folds and only a gentle sheen, never crumpled or foil-like. "
+        "Leave out the person and every other item: no other clothes, shoes, bag or jewellery, no hands, "
+        "no text, no logos or lettering anywhere.",
+        width,
+        height,
+        seed,
+        steps=STUDIO_STEPS,
+        area=width * height,
+    )
+
+
+@spaces.GPU(duration=60, size="xlarge")
 def tryoff(image: Image.Image, garment: str, seed: int = 0, style: str = "photo") -> Image.Image:
     """One garment taken off the person in `image`: a studio shot, or drawn in the app's style."""
     if image is None:
@@ -219,6 +243,8 @@ def tryoff(image: Image.Image, garment: str, seed: int = 0, style: str = "photo"
             guidance_scale=5.0,
             generator=generator(seed),
         ).images[0]
+    if style == "illustrated":
+        return draw_piece(image, garment, seed)
     # The Extract-Outfit LoRA lifts the whole outfit, whatever the prompt names, so a single piece is
     # taken with the plain edit and a prompt that leaves everything else out.
     shot = edit(

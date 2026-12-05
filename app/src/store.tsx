@@ -255,7 +255,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBusy(true);
     try {
       for (const [at, draft] of todo.entries()) {
-        setProgress(todo.length > 1 ? `Drawing your pieces, ${at + 1} of ${todo.length}` : "Drawing your piece, about half a minute");
+        setProgress(todo.length > 1 ? `Drawing your pieces, ${at + 1} of ${todo.length}` : "Drawing your piece, a few seconds");
         const shot = await studioShot(draft.sourceUri!, draft.kind!, draft.colors[0]);
         if (shot) {
           updateDraft(draft.id, { cropUri: shot, thumbUri: shot, beautified: true, showing: "studio", notice: undefined });
@@ -277,7 +277,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let shot: string | null = null;
     if (draft.sourceUri && draft.kind) {
       setBusy(true);
-      setProgress("Drawing this piece, about half a minute");
+      setProgress("Drawing this piece, a few seconds");
       try {
         // A second go asks for a different drawing.
         const seed = draft.beautified ? Math.floor(Math.random() * 1e9) + 1 : 0;
