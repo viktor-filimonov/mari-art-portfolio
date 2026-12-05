@@ -96,11 +96,19 @@ print(f"Loaded backend: {BACKEND}", flush=True)
 # One look for everything the app draws: the figure, each piece, the figure dressed.
 STYLE = (
     "a refined modern fashion illustration: crisp thin ink outlines, flat matte gouache colours "
-    "with soft cel shading, subtle paper grain, minimal elegant detail, like a high-end fashion lookbook sketch"
+    "with soft cel shading, subtle paper grain, minimal elegant detail, like a high-end fashion lookbook sketch; "
+    "matte surfaces with soft, diffuse light, no glossy highlights, no wet or plastic shine"
+)
+
+# Brands are part of the piece: kept, and completed when the photo shows them only in part.
+BRANDING = (
+    "Keep any logo or print that is actually on it exactly where and as it is, drawn crisp and correct, and if "
+    "part of it is hidden or blurry, finish it the way that brand draws it. Invent none: if the picture shows no "
+    "logo, draw none."
 )
 STYLES = ("illustrated", "photo")
 
-NEGATIVE = "low quality, blurry, distorted, extra limbs, text, watermark, person, mannequin head, hands"
+NEGATIVE = "low quality, blurry, distorted, extra limbs, watermark, person, mannequin head, hands, glossy, plastic shine"
 
 
 def fit(image: Image.Image, long_side: int = 1024) -> Image.Image:
@@ -192,16 +200,16 @@ def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
         f"Redraw only the {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details, "
         "and the true look of its fabric: knit, cotton and wool stay matte with no highlights; satin and silk are smooth, "
         "with few soft folds and only a gentle sheen, never crumpled or foil-like. "
-        f"The {garment} alone, centred, on a plain white background: no other clothes, shoes or bags, no person, no text, no logos or lettering anywhere.",
+        f"{BRANDING} The {garment} alone, centred, on a plain white background: no other clothes, shoes or bags, no person, no added text.",
         shot.width,
         shot.height,
         seed,
     )
 
 
-# The drawn piece in one pass, tuned for speed like try-on: 4 steps on a smaller canvas.
-STUDIO_SIZE = (int(os.environ.get("STUDIO_W", "640")), int(os.environ.get("STUDIO_H", "832")))
-STUDIO_STEPS = int(os.environ.get("STUDIO_STEPS", "4"))
+# The drawn piece in one pass: 8 steps on a 768x1024 canvas, a few seconds on a warm GPU.
+STUDIO_SIZE = (int(os.environ.get("STUDIO_W", "768")), int(os.environ.get("STUDIO_H", "1024")))
+STUDIO_STEPS = int(os.environ.get("STUDIO_STEPS", "8"))
 
 
 def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
@@ -211,10 +219,12 @@ def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
         [fit(image, max(width, height))],
         f"Take only the {garment} from this picture and draw it on its own as {STYLE}: the {garment} alone, complete, "
         "front view, neatly laid out and centred on a plain white background. Keep its exact shape, cut, colour, "
-        "pattern and details, and the true look of its fabric: knit, cotton and wool stay matte with no highlights; "
-        "satin and silk are smooth, with few soft folds and only a gentle sheen, never crumpled or foil-like. "
+        "pattern and details, and no others. Draw every material matte, as gouache on paper: at most a thin soft "
+        "highlight line, no large white reflections, nothing wet, glassy, patent or plastic-looking; even rubber, "
+        "patent leather and satin get a soft satin finish, and silk has few soft folds, never crumpled or foil-like. "
+        f"{BRANDING} "
         "Leave out the person and every other item: no other clothes, shoes, bag or jewellery, no hands, "
-        "no text, no logos or lettering anywhere.",
+        "and no text that is not on the piece itself.",
         width,
         height,
         seed,
@@ -332,10 +342,10 @@ def tryon(
             f"The illustrated figure in image 1 is already dressed. Add {wear} to their outfit. "
             "A new piece replaces only what it covers (new shoes replace the shoes, a new top replaces the top); "
             "every other piece they wear stays exactly as it is: same garment, cut, colour and pattern. "
-            "Copy each new piece's shape, colour, pattern and details exactly from its image. "
+            "Copy each new piece's shape, colour, pattern and details exactly from its image, with its logos, monogram and lettering. "
             + ("The bag hangs from the shoulder or the hand. " if bag else "")
             + f"Add nothing else. Keep the figure's face, hair, body, pose and framing exactly the same, drawn as {STYLE}. "
-            "Full body from head to feet, plain white background, no text."
+            "Full body from head to feet, plain white background, no added text."
         )
     elif keep:
         prompt = (
@@ -346,11 +356,12 @@ def tryon(
     elif style == "illustrated":
         prompt = (
             f"The illustrated figure in image 1 now wears {wear}, replacing the plain basics they wear now. "
-            "Copy each piece's shape, colour, pattern and details exactly, and let the clothes drape naturally on the body. "
+            "Copy each piece's shape, colour, pattern and details exactly, with its logos, monogram and lettering, "
+            "and let the clothes drape naturally on the body. "
             + ("The bag hangs from the shoulder or the hand. " if bag else "Add nothing that is not in the images: no bag, no jewellery. ")
             + 
             f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "
-            "Full body from head to feet, plain white background, no text."
+            "Full body from head to feet, plain white background, no added text."
         )
     else:
         prompt = (
