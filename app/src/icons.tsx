@@ -19,7 +19,8 @@ export type IconName =
   | "image"
   | "chevron"
   | "pen"
-  | "turn";
+  | "turn"
+  | "trash";
 
 /** Thin outline icons on a 24 px grid. */
 export function Icon({ name, size = 22, color = theme.ink }: { name: IconName; size?: number; color?: string }) {
@@ -34,6 +35,7 @@ export function Icon({ name, size = 22, color = theme.ink }: { name: IconName; s
         </>
       ) : null}
       {name === "pen" ? <Path d="M4.5 19.5l1-4.2L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.7 18.5zM14 7l3 3" {...line} /> : null}
+      {name === "trash" ? <Path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l.9 12.1a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4L17.5 7M10 11v6M14 11v6" {...line} /> : null}
       {name === "chevron" ? <Path d="M9.5 6l6 6-6 6" {...line} /> : null}
       {name === "close" ? <Path d="M6.5 6.5l11 11M17.5 6.5l-11 11" {...line} /> : null}
       {name === "plus" ? <Path d="M12 5v14M5 12h14" {...line} /> : null}

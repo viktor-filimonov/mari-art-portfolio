@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import {
   categories,
   categoryLabel,
@@ -12,11 +12,17 @@ import {
 } from "../copy";
 import { useStore } from "../store";
 import { theme, type } from "../theme";
-import type { Category, ColorName, Season } from "../types";
-import { Chip, Heading, IconButton, ItemCard, SearchField, Tabs, useWidth, Wordmark } from "../ui";
+import type { Category, ColorName, Item, Season } from "../types";
+import { Chip, GhostButton, Heading, IconButton, ItemCard, PrimaryButton, SearchField, Tabs, useWidth, Wordmark } from "../ui";
 
 export function ClosetScreen() {
-  const { items, setScreen } = useStore();
+  const { items, setScreen, setWearNext, removeItem } = useStore();
+  const [open, setOpen] = useState<Item | null>(null);
+  const [sure, setSure] = useState(false);
+  const close = () => {
+    setOpen(null);
+    setSure(false);
+  };
   const window = useWindowDimensions();
   const [inner, onGrid] = useWidth(Math.min(window.width, 1240) - 40);
   const [query, setQuery] = useState("");
@@ -100,9 +106,48 @@ export function ClosetScreen() {
       ) : null}
       <View style={styles.grid} onLayout={onGrid}>
         {shown.map((item) => (
-          <ItemCard key={item.id} item={item} width={tile} />
+          <ItemCard key={item.id} item={item} width={tile} onPress={() => setOpen(item)} />
         ))}
       </View>
+      <Modal visible={open != null} transparent animationType="fade" onRequestClose={close}>
+        <Pressable style={styles.veil} onPress={close} accessibilityLabel="Close">
+          {open ? (
+            <Pressable style={styles.sheet} onPress={() => undefined}>
+              <View style={styles.sheetHead}>
+                <View>
+                  <Text style={styles.sheetName}>{categoryLabel[open.category]}</Text>
+                  <Text style={styles.count}>
+                    {[colorLabel[open.colors[0]], seasonLabel[open.season], formalityLabel[open.formality]].join(" · ")}
+                  </Text>
+                </View>
+                <IconButton icon="close" label="Close" size={36} onPress={close} />
+              </View>
+              <Image source={{ uri: open.cropUri }} style={styles.sheetImage} resizeMode="contain" />
+              <PrimaryButton
+                label="Try it on"
+                icon="user"
+                onPress={() => {
+                  setWearNext([open.id]);
+                  close();
+                  setScreen("tryon");
+                }}
+              />
+              <GhostButton
+                label={sure ? "Tap again to remove it" : "Remove from closet"}
+                icon="trash"
+                onPress={() => {
+                  if (!sure) {
+                    setSure(true);
+                    return;
+                  }
+                  removeItem(open.id);
+                  close();
+                }}
+              />
+            </Pressable>
+          ) : null}
+        </Pressable>
+      </Modal>
     </ScrollView>
   );
 }
@@ -116,5 +161,10 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 },
   count: { fontFamily: type.sans, fontSize: 13, color: theme.mute },
   grid: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 20 },
+  veil: { flex: 1, backgroundColor: "rgba(28,28,30,0.35)", alignItems: "center", justifyContent: "center", padding: 20 },
+  sheet: { width: "100%", maxWidth: 420, backgroundColor: theme.card, borderRadius: 24, padding: 20, gap: 12 },
+  sheetHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  sheetName: { fontFamily: type.sansSemi, fontSize: 18, color: theme.ink },
+  sheetImage: { width: "100%", height: 320, borderRadius: 16, backgroundColor: theme.tile },
   empty: { fontFamily: type.sans, fontSize: 15, color: theme.mute, paddingVertical: 24 },
 });

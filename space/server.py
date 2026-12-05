@@ -27,6 +27,7 @@ GET  /api/health  reply: {"ok": true, ...}
 
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -284,12 +285,43 @@ def plain(text: str | None, limit: int = 60) -> str:
     return "".join(ch for ch in (text or "") if ch.isalnum() or ch in " -")[:limit].strip().lower()
 
 
+# Looks already drawn, by the exact request, so the same look asked for again (from another
+# device, or after the browser forgot it) comes back at once. Kept on disk until a restart.
+LOOKS_DIR = os.path.join(tempfile.gettempdir(), "looks")
+LOOKS_KEPT = 400
+
+
+def drawn_before(key: str) -> tuple[bytes, str] | None:
+    for ext, media in (("jpg", "image/jpeg"), ("png", "image/png")):
+        path = os.path.join(LOOKS_DIR, f"{key}.{ext}")
+        if os.path.exists(path):
+            with open(path, "rb") as file:
+                return file.read(), media
+    return None
+
+
+def remember_look(key: str, data: bytes, media: str) -> None:
+    try:
+        os.makedirs(LOOKS_DIR, exist_ok=True)
+        with open(os.path.join(LOOKS_DIR, f"{key}.{'jpg' if media == 'image/jpeg' else 'png'}"), "wb") as file:
+            file.write(data)
+        kept = sorted(os.scandir(LOOKS_DIR), key=lambda entry: entry.stat().st_mtime)
+        for entry in kept[:-LOOKS_KEPT]:
+            os.remove(entry.path)
+    except OSError as error:
+        print("could not keep the look:", error, flush=True)
+
+
 async def tryon_route(request: Request) -> Response:
     """JSON {person, pieces: [{image, name}], style, keep}; keep means the person is an earlier look to add to.
     The older {top, bottom, top_name, bottom_name} works too."""
     body = await request.body()
     if not body or len(body) > 4 * MAX_BYTES:
         return JSONResponse({"error": "send JSON with a person and pieces"}, status_code=400)
+    key = hashlib.sha256(body).hexdigest()[:40]
+    known = drawn_before(key)
+    if known:
+        return Response(known[0], media_type=known[1], headers={"X-Tryon-Seconds": "0", "X-Tryon-Kept": "1", "Cache-Control": "no-store"})
     try:
         data = json.loads(body)
         person = from_data_url(data.get("person"))
@@ -319,6 +351,7 @@ async def tryon_route(request: Request) -> Response:
         out.save(buffer, "JPEG", quality=92)
     else:
         out.save(buffer, "PNG")
+    remember_look(key, buffer.getvalue(), "image/jpeg" if out.mode == "RGB" else "image/png")
     return Response(
         buffer.getvalue(),
         media_type="image/jpeg" if out.mode == "RGB" else "image/png",

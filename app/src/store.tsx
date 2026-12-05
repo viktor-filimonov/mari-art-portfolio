@@ -1,12 +1,13 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Image } from "react-native";
 import { todayISO } from "./copy";
 import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
 import { keep, recall } from "./keep";
 import { loadSeed } from "./seed";
-import type { Avatar, Category, ColorName, Draft, Item, Outfit, Photo, Picked, ScreenName, Tag } from "./types";
-import { analyze, clearWhite, drawFigure, serverAvailable, studioPlate, studioShot, visionAvailable } from "./vision";
+import { drawnPieces, idsOf, lookKey, lookPrefix, pieceName, startFrom, worthDrawing } from "./looks";
+import type { Avatar, Category, ColorName, Draft, Item, Outfit, Photo, Picked, ScreenName, Tag, Turn } from "./types";
+import { analyze, clearWhite, drawFigure, renderLook, serverAvailable, studioPlate, studioShot, visionAvailable } from "./vision";
 
 const topFile = require("../assets/closet/01-top.png") as number;
 const skirtFile = require("../assets/closet/02-skirt.png") as number;
@@ -95,8 +96,26 @@ type Store = {
   drawAvatar: () => Promise<void>;
   /** Show the drawn figure or the photo cutout. */
   showDrawnFigure: (drawn: boolean) => void;
+  /** Take a piece out of the closet, with every look drawn with it. */
+  removeItem: (id: string) => void;
+  /** Drawn looks on this device, by look name (see looks.ts), and the looks being drawn now. */
+  looks: Record<string, string>;
+  looksReady: boolean;
+  drawingLooks: Record<string, true>;
+  /** Draw the figure in these pieces; a look drawn before, or being drawn, is not drawn again. */
+  drawLook: (worn: Item[]) => Promise<string | null>;
+  /** Each drawn look from all round, once it has been turned. */
+  turns: Record<string, Turn>;
+  keepTurn: (key: string, turn: Turn) => void;
   adapter: ReturnType<typeof createAdapter>;
 };
+
+/** Looks being drawn, by name, so a look asked for twice is drawn once. */
+const pendingLooks = new Map<string, Promise<string | null>>();
+/** Draws asked for on screen right now, and when the last one ended: drawing ahead waits for them. */
+let asked = 0;
+let askedEnded = 0;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ownerId = "local";
 
@@ -115,6 +134,141 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState("");
   const [wearNext, setWearNext] = useState<string[]>([]);
   const [shot, setShot] = useState<Picked | null>(null);
+  const [looks, setLooks] = useState<Record<string, string>>({});
+  const [looksReady, setLooksReady] = useState(false);
+  const [drawingLooks, setDrawingLooks] = useState<Record<string, true>>({});
+  const [turns, setTurns] = useState<Record<string, Turn>>({});
+  // The latest of what the drawing reads, for work that outlives a render.
+  const live = useRef({ items, outfits, avatar, busy, looks });
+  live.current = { items, outfits, avatar, busy, looks: live.current.looks };
+
+  // Drawn looks and turntables are kept on this device: a look drawn once is never drawn again.
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([recall<Record<string, string>>("looks"), recall<Record<string, Turn>>("turns")]).then(([kept, turned]) => {
+      if (!alive) return;
+      if (kept) {
+        live.current.looks = { ...kept, ...live.current.looks };
+        setLooks(live.current.looks);
+      }
+      if (turned) setTurns((current) => ({ ...turned, ...current }));
+      setLooksReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!looksReady) return;
+    const timer = setTimeout(() => void keep("looks", looks), 400);
+    return () => clearTimeout(timer);
+  }, [looksReady, looks]);
+  useEffect(() => {
+    if (looksReady) void keep("turns", turns);
+  }, [looksReady, turns]);
+  const keepTurn = (key: string, turn: Turn) => setTurns((current) => ({ ...current, [key]: turn }));
+
+  const draw = (worn: Item[], ahead: boolean): Promise<string | null> => {
+    const figure = live.current.avatar;
+    if (!figure || !worn.length) return Promise.resolve(null);
+    const key = lookKey(figure, worn);
+    const done = live.current.looks[key];
+    if (done) return Promise.resolve(done);
+    const pending = pendingLooks.get(key);
+    if (pending) return pending;
+    const job = (async () => {
+      if (!ahead) asked += 1;
+      setDrawingLooks((current) => ({ ...current, [key]: true }));
+      try {
+        const prefix = lookPrefix(figure);
+        const pieces = drawnPieces(worn);
+        const wanted = new Set(pieces.map((item) => item.id));
+        // A look with some of these pieces being drawn now is waited for, then dressed further.
+        const under = [...pendingLooks].filter(([other]) => other !== key && other.startsWith(prefix) && idsOf(other).every((id) => wanted.has(id)));
+        await Promise.all(under.map(([, other]) => other));
+        const from = startFrom(live.current.looks, prefix, pieces, live.current.items);
+        const adding = from ? pieces.filter((item) => !from.ids.includes(item.id)) : pieces;
+        const answer = await renderLook(
+          from ? from.uri : figure.cutoutUri,
+          adding.map((item) => ({ uri: item.cropUri, name: pieceName(item) })),
+          figure.drawn ? "illustrated" : "photo",
+          Boolean(from),
+        );
+        // A drawing comes back on white; the white around the figure is cleared here.
+        const uri = answer && figure.drawn ? await clearWhite(answer, true) : answer;
+        if (uri) {
+          live.current.looks = { ...live.current.looks, [key]: uri };
+          setLooks(live.current.looks);
+        }
+        return uri;
+      } finally {
+        if (!ahead) {
+          asked -= 1;
+          askedEnded = Date.now();
+        }
+        pendingLooks.delete(key);
+        setDrawingLooks((current) => {
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
+      }
+    })();
+    pendingLooks.set(key, job);
+    return job;
+  };
+  const drawLook = (worn: Item[]) => draw(worn, false);
+
+  // With the drawn figure, each piece is put on it in the background as soon as it is in the
+  // closet (then the saved looks), so trying it on shows at once and a look with it needs only
+  // the pieces added. What is asked for on screen goes first: this waits for it.
+  const drawingAhead = useRef(false);
+  const failedAhead = useRef(new Set<string>());
+  useEffect(() => {
+    if (!ready || !looksReady || !avatar?.drawn || !serverAvailable() || drawingAhead.current) return;
+    drawingAhead.current = true;
+    void (async () => {
+      let misses = 0;
+      try {
+        while (misses < 2) {
+          const { items: closet, outfits: saved, avatar: figure, busy: working, looks: drawn } = live.current;
+          if (!figure?.drawn) break;
+          const next = worthDrawing(closet, saved).find((worn) => {
+            const key = lookKey(figure, worn);
+            return !drawn[key] && !pendingLooks.has(key) && !failedAhead.current.has(key);
+          });
+          if (!next) break;
+          if (working || asked > 0 || Date.now() - askedEnded < 1500) {
+            await pause(800);
+            continue;
+          }
+          const uri = await draw(next, true);
+          if (uri) misses = 0;
+          else {
+            misses += 1;
+            failedAhead.current.add(lookKey(figure, next));
+          }
+        }
+      } finally {
+        drawingAhead.current = false;
+      }
+    })();
+  }, [ready, looksReady, avatar, items, outfits]);
+
+  const removeItem = (id: string) => {
+    setItems((current) => current.filter((item) => item.id !== id));
+    setOutfits((current) =>
+      current
+        .map((outfit) => ({ ...outfit, itemIds: outfit.itemIds.filter((entry) => entry !== id) }))
+        .filter((outfit) => outfit.itemIds.length > 0),
+    );
+    const without = <T,>(record: Record<string, T>) =>
+      Object.fromEntries(Object.entries(record).filter(([key]) => !idsOf(key).includes(id)));
+    live.current.looks = without(live.current.looks);
+    setLooks(live.current.looks);
+    setTurns((current) => without(current));
+    setWearNext((current) => current.filter((entry) => entry !== id));
+  };
 
   // No sign-in: the closet lives on this device, kept between visits.
   // The first time, a build may ship its own closet next to the page (./seed/seed.json);
@@ -498,6 +652,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveAvatar,
     drawAvatar,
     showDrawnFigure,
+    removeItem,
+    looks,
+    looksReady,
+    drawingLooks,
+    drawLook,
+    turns,
+    keepTurn,
     adapter,
   };
 

@@ -7,19 +7,8 @@ import { useStore } from "../store";
 import { radius, theme, type } from "../theme";
 import type { Category, Item } from "../types";
 import { Card, Chip, Eyebrow, GhostButton, IconButton, ItemCard, PrimaryButton, SearchField, Tabs, Thumb, Working } from "../ui";
-import type { Turn } from "../types";
-import { clearWhite, renderLook, serverAvailable, turnAround } from "../vision";
-import { keep, recall } from "../keep";
-
-/** Putting a piece on takes off whatever it cannot be worn with. */
-function putOn(current: Item[], item: Item): Item[] {
-  const kept = current.filter((entry) => {
-    if (item.category === "dress") return entry.category !== "top" && entry.category !== "bottom" && entry.category !== "dress";
-    if (item.category === "top" || item.category === "bottom") return entry.category !== item.category && entry.category !== "dress";
-    return entry.category !== item.category;
-  });
-  return [...kept, item];
-}
+import { serverAvailable, turnAround } from "../vision";
+import { drawnPieces, lookKey as keyOf, putOn } from "../looks";
 
 const slots: { label: string; icon: IconName; holds: Category[] }[] = [
   { label: "Top", icon: "shirt", holds: ["top", "outerwear", "dress"] },
@@ -28,47 +17,40 @@ const slots: { label: string; icon: IconName; holds: Category[] }[] = [
   { label: "Bag", icon: "bag", holds: ["bag", "accessory"] },
 ];
 
-/** Bumped when the drawing itself changes, so looks kept from before are drawn afresh. */
-const LOOKS_VERSION = "v2";
-
 export function TryOnScreen() {
-  const { items, avatar, adapter, saveOutfit, setScreen, wearNext, setWearNext, drawAvatar, showDrawnFigure, busy, progress } =
-    useStore();
+  const {
+    items,
+    avatar,
+    adapter,
+    saveOutfit,
+    setScreen,
+    wearNext,
+    setWearNext,
+    drawAvatar,
+    showDrawnFigure,
+    busy,
+    progress,
+    looks: renders,
+    looksReady: recalled,
+    drawingLooks: inFlight,
+    drawLook,
+    turns,
+    keepTurn,
+  } = useStore();
   const { width, height } = useWindowDimensions();
   const wide = width >= 980;
   const [category, setCategory] = useState<Category | "all">("all");
   const [query, setQuery] = useState("");
   const [worn, setWorn] = useState<Item[]>([]);
   const [saved, setSaved] = useState(false);
-  // Drawn pictures of the figure, one per look, and whether the drawing is on show (photo figure only).
-  const [renders, setRenders] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, true>>({});
   const [showRender, setShowRender] = useState(true);
-  // Looks being drawn right now; a new look does not wait for an older one.
-  const [inFlight, setInFlight] = useState<Record<string, true>>({});
-  // Each drawn look from all round, once it has been turned.
-  const [turns, setTurns] = useState<Record<string, Turn>>({});
 
-  // Drawn looks and turntables are kept on this device: a look drawn once is never drawn again.
-  const [recalled, setRecalled] = useState(false);
+  // A piece taken out of the closet comes off the figure too.
   useEffect(() => {
-    let live = true;
-    void Promise.all([recall<Record<string, string>>("looks"), recall<Record<string, Turn>>("turns")]).then(([looks, turned]) => {
-      if (!live) return;
-      if (looks) setRenders((current) => ({ ...looks, ...current }));
-      if (turned) setTurns((current) => ({ ...turned, ...current }));
-      setRecalled(true);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (recalled) void keep("looks", renders);
-  }, [recalled, renders]);
-  useEffect(() => {
-    if (recalled) void keep("turns", turns);
-  }, [recalled, turns]);
+    const ids = new Set(items.map((item) => item.id));
+    setWorn((current) => (current.every((item) => ids.has(item.id)) ? current : current.filter((item) => ids.has(item.id))));
+  }, [items]);
 
   // Arriving from Today or Looks with an outfit to put on.
   useEffect(() => {
@@ -97,66 +79,19 @@ export function TryOnScreen() {
     return hay.includes(query.trim().toLowerCase());
   });
 
-  // A drawn look belongs to the figure it was drawn on.
-  const figurePrint = avatar ? `${avatar.cutoutUri.length}${avatar.cutoutUri.slice(-12).replace(/[:+]/g, "")}` : "";
-  const lookKey = `${LOOKS_VERSION}.${avatar?.id ?? ""}.${figurePrint}:${avatar?.drawn ? "drawn" : "photo"}:${worn.map((item) => item.id).sort().join("+")}`;
+  const lookKey = keyOf(avatar ?? null, worn);
   const drawnMode = Boolean(avatar?.drawn) && serverAvailable();
-  // What the drawing gets: the top or dress first, then bottom, shoes, bag; three at most.
-  const order: Category[] = ["dress", "top", "outerwear", "bottom", "shoes", "bag", "accessory"];
-  const lookPieces = [...worn].sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category)).slice(0, 3);
+  const lookPieces = drawnPieces(worn);
   const renderedNow = renders[lookKey] && (drawnMode || showRender) ? renders[lookKey] : undefined;
   const canRender = serverAvailable() && Boolean(avatar) && lookPieces.length > 0 && !busy;
   const canDrawFigure = serverAvailable() && Boolean(avatar) && !avatar?.drawn && !busy;
   const canSwitchFigure = Boolean(avatar?.drawnUri && avatar?.photoUri);
-  // No colour in the name: a wrong guess would win over the picture.
-  const pieceName = (item: Item) => (item.kind === "pants" ? "trousers" : (item.kind ?? categoryLabel[item.category])).toLowerCase();
-
-  // A look already drawn with some of these pieces (the most of them) is dressed further, so
-  // what was on stays as it was drawn. It may also wear pieces now swapped for others of the same
-  // kind (other shoes, another bag): the new piece replaces them. Otherwise the bare figure is dressed.
-  const lookPrefix = lookKey.slice(0, lookKey.lastIndexOf(":") + 1);
-  const startFrom = () => {
-    const wanted = new Map(lookPieces.map((item) => [item.id, item]));
-    let best: { uri: string; ids: string[]; shared: number } | null = null;
-    for (const [key, uri] of Object.entries(renders)) {
-      if (!key.startsWith(lookPrefix)) continue;
-      const ids = key.slice(lookPrefix.length).split("+").filter(Boolean);
-      const shared = ids.filter((id) => wanted.has(id));
-      if (!shared.length || shared.length >= wanted.size) continue;
-      const adding = new Set(lookPieces.filter((item) => !ids.includes(item.id)).map((item) => item.category));
-      const swapped = ids.filter((id) => !wanted.has(id)).map((id) => items.find((item) => item.id === id)?.category);
-      if (!swapped.every((category) => category && adding.has(category))) continue;
-      if (!best || shared.length > best.shared) best = { uri, ids, shared: shared.length };
-    }
-    return best;
-  };
-
   const render = async () => {
     if (!avatar || !lookPieces.length || inFlight[lookKey]) return;
     const key = lookKey;
-    const drawn = Boolean(avatar.drawn);
-    setInFlight((current) => ({ ...current, [key]: true }));
-    const from = startFrom();
-    const adding = from ? lookPieces.filter((item) => !from.ids.includes(item.id)) : lookPieces;
-    const answer = await renderLook(
-      from ? from.uri : avatar.cutoutUri,
-      adding.map((item) => ({ uri: item.cropUri, name: pieceName(item) })),
-      drawn ? "illustrated" : "photo",
-      Boolean(from),
-    );
-    // A drawing comes back on white; the white around the figure is cleared here.
-    const uri = answer && drawn ? await clearWhite(answer, true) : answer;
-    setInFlight((current) => {
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
-    if (uri) {
-      setRenders((current) => ({ ...current, [key]: uri }));
-      setShowRender(true);
-    } else {
-      setFailed((current) => ({ ...current, [key]: true }));
-    }
+    const uri = await drawLook(worn);
+    if (uri) setShowRender(true);
+    else setFailed((current) => ({ ...current, [key]: true }));
   };
 
   // With the drawn figure there is no collage: the figure is redrawn in each look once the choice settles.
@@ -202,7 +137,7 @@ export function TryOnScreen() {
     setTurning(key);
     const turn = await turnAround(turnFigure);
     setTurning(null);
-    if (turn) setTurns((current) => ({ ...current, [key]: turn }));
+    if (turn) keepTurn(key, turn);
     else setSpinKey(null);
   };
 
