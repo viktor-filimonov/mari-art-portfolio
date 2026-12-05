@@ -279,7 +279,7 @@ def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
     )
 
 
-@spaces.GPU(duration=60, size="xlarge")
+@spaces.GPU(duration=25, size="xlarge")
 def tryoff(image: Image.Image, garment: str, seed: int = 0, style: str = "photo") -> Image.Image:
     """One garment taken off the person in `image`: a studio shot, or drawn in the app's style."""
     if image is None:
@@ -315,7 +315,7 @@ def tryoff(image: Image.Image, garment: str, seed: int = 0, style: str = "photo"
     return illustrate_piece(shot, garment, seed) if style == "illustrated" else shot
 
 
-@spaces.GPU(duration=90, size="xlarge")
+@spaces.GPU(duration=40, size="xlarge")
 def avatar(person: Image.Image, seed: int = 0) -> Image.Image:
     """The person redrawn as the app's figure: same pose and build, in plain basics, ready to dress."""
     if person is None:
@@ -344,7 +344,7 @@ TRYON_AREA = int(os.environ.get("TRYON_AREA", str(448 * 896)))
 TRYON_STEPS = int(os.environ.get("TRYON_STEPS", "4"))
 
 
-@spaces.GPU(duration=45, size="xlarge")
+@spaces.GPU(duration=20, size="xlarge")
 def tryon(
     person: Image.Image,
     first: Image.Image,
@@ -452,7 +452,7 @@ ANGLES = (
 )
 
 
-@spaces.GPU(duration=150, size="xlarge")
+@spaces.GPU(duration=90, size="xlarge")
 def turnaround(image: Image.Image, seed: int = 0) -> Image.Image:
     """Eight views of the figure in one strip, left to right: the front as given, then round clockwise."""
     if image is None:
