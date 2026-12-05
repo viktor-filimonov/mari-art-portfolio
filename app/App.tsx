@@ -8,6 +8,7 @@ import { StatusBar } from "expo-status-bar";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon, type IconName } from "./src/icons";
 import { AddScreen } from "./src/screens/AddScreen";
+import { ScreenshotScreen } from "./src/screens/ScreenshotScreen";
 import { AvatarCreateScreen } from "./src/screens/AvatarCreateScreen";
 import { ClosetScreen } from "./src/screens/ClosetScreen";
 import { DayScreen } from "./src/screens/DayScreen";
@@ -44,6 +45,7 @@ function Shell() {
       <View style={styles.page}>
         {screen === "closet" ? <ClosetScreen /> : null}
         {screen === "add" ? <AddScreen /> : null}
+        {screen === "screenshot" ? <ScreenshotScreen /> : null}
         {screen === "review" ? <ReviewScreen /> : null}
         {screen === "outfit" ? <OutfitScreen /> : null}
         {screen === "day" ? <DayScreen /> : null}

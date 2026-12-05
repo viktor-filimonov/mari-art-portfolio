@@ -1,4 +1,4 @@
-import type { Box, Category, ColorName, Parsed, ParsedGarment, Slots } from "./types";
+import type { Box, Category, ColorName, Parsed, ParsedGarment, Region, Slots } from "./types";
 
 /**
  * On-device vision for the web build. Two open models run in the browser
@@ -943,4 +943,49 @@ export async function studioPlate(uri: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Part of a screenshot (a region in fractions of its size) as a JPEG data URL,
+ * at most 1280 px on the long side, and the colour that fills most of its middle.
+ */
+export async function cropRegion(
+  uri: string,
+  region: Region,
+  _size?: { width: number; height: number },
+): Promise<{ uri: string; color: ColorName } | null> {
+  try {
+    const image = await loadImage(uri);
+    const sx = region.x * image.naturalWidth;
+    const sy = region.y * image.naturalHeight;
+    const sw = Math.max(1, region.w * image.naturalWidth);
+    const sh = Math.max(1, region.h * image.naturalHeight);
+    const k = Math.min(1, 1280 / Math.max(sw, sh));
+    const [canvas, ctx] = canvasOf(Math.round(sw * k), Math.round(sh * k));
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return { uri: canvas.toDataURL("image/jpeg", 0.92), color: colorOfMiddle(canvas) };
+  } catch {
+    return null;
+  }
+}
+
+/** The named colour most pixels in the middle of the canvas have; white only when little else is there. */
+function colorOfMiddle(canvas: HTMLCanvasElement): ColorName {
+  const [small, ctx] = canvasOf(48, 48);
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.drawImage(canvas, w * 0.25, h * 0.2, w * 0.5, h * 0.6, 0, 0, 48, 48);
+  const data = ctx.getImageData(0, 0, 48, 48).data;
+  const counts = new Map<ColorName, number>();
+  for (let i = 0; i < data.length; i += 4) {
+    const name = nameColor(data[i], data[i + 1], data[i + 2]);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const total = data.length / 4;
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const coloured = ranked.find(([name]) => name !== "white");
+  if (coloured && coloured[1] >= total * 0.2) return coloured[0];
+  return ranked[0]?.[0] ?? "black";
 }

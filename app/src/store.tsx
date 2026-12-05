@@ -4,8 +4,8 @@ import { todayISO } from "./copy";
 import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
 import { loadSeed } from "./seed";
-import type { Avatar, Draft, Item, Outfit, Photo, ScreenName, Tag } from "./types";
-import { analyze, drawFigure, serverAvailable, studioPlate, studioShot, visionAvailable } from "./vision";
+import type { Avatar, Category, ColorName, Draft, Item, Outfit, Photo, Picked, ScreenName, Tag } from "./types";
+import { analyze, clearWhite, drawFigure, serverAvailable, studioPlate, studioShot, visionAvailable } from "./vision";
 
 const topFile = require("../assets/closet/01-top.png") as number;
 const skirtFile = require("../assets/closet/02-skirt.png") as number;
@@ -58,7 +58,8 @@ function seedCloset(ownerId: string): Item[] {
   ];
 }
 
-type Picked = { uri: string; width: number; height: number };
+/** One piece marked on a screenshot: its crop, what it is and its colour. */
+export type ShotPiece = { uri: string; kind: NonNullable<Item["kind"]>; category: Category; color: ColorName };
 
 type Store = {
   screen: ScreenName;
@@ -75,6 +76,11 @@ type Store = {
   /** What the on-device models are doing right now, for the wait. */
   progress: string;
   ingest: (assets: Picked[]) => Promise<void>;
+  /** The screenshot being marked up, from a shop page or a post. */
+  shot: Picked | null;
+  openShot: (shot: Picked) => void;
+  /** Pieces marked on the screenshot go to review, then are redrawn on their own. */
+  addShotPieces: (pieces: ShotPiece[]) => Promise<void>;
   updateDraft: (id: string, patch: Partial<Draft>) => void;
   beautifyDraft: (id: string) => Promise<void>;
   confirmReview: () => void;
@@ -107,6 +113,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [wearNext, setWearNext] = useState<string[]>([]);
+  const [shot, setShot] = useState<Picked | null>(null);
 
   // No sign-in: the closet lives on this device.
   // A build may ship its own closet next to the page (./seed/seed.json);
@@ -201,6 +208,47 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (serverAvailable()) await drawDrafts(nextDrafts);
   };
 
+  const openShot = (picked: Picked) => {
+    setShot(picked);
+    setScreen("screenshot");
+  };
+
+  const addShotPieces = async (pieces: ShotPiece[]) => {
+    if (!pieces.length) return;
+    const photoId = uid("shot");
+    const made: Draft[] = [];
+    for (const piece of pieces) {
+      const tag: Tag = {
+        category: piece.category,
+        colors: [piece.color],
+        pattern: "solid",
+        season: piece.color === "cream" || piece.color === "white" || piece.color === "pink" ? "summer" : "all",
+        formality: piece.kind === "dress" || piece.kind === "jacket" ? "smart" : "casual",
+      };
+      const dupes = await adapter.duplicates(tag, items);
+      // Until it is redrawn, a shop shot on white shows as a cutout; anything else as cropped.
+      const cut = await clearWhite(piece.uri, true);
+      made.push({
+        ...tag,
+        id: uid("draft"),
+        ownerId,
+        cropUri: cut,
+        thumbUri: cut,
+        originalCropUri: cut,
+        sourcePhotoId: photoId,
+        beautified: false,
+        kind: piece.kind,
+        sourceUri: piece.uri,
+        selected: true,
+        showing: "crop",
+        notice: dupes.length ? "Looks like one you already have" : undefined,
+      });
+    }
+    setDrafts(made);
+    setScreen("review");
+    if (serverAvailable()) await drawDrafts(made);
+  };
+
   const drawDrafts = async (list: Draft[]) => {
     const todo = list.filter((draft) => draft.sourceUri && draft.kind);
     if (!todo.length) return;
@@ -286,6 +334,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     const made: Outfit[] = [];
     for (const [photoId, group] of byPhoto) {
+      // Pieces from a screenshot are not an outfit someone wore.
+      if (photoId.startsWith("shot")) continue;
       const photo = photos.find((item) => item.id === photoId) ?? nextPhotosOf(photoId);
       made.push({
         id: uid("outfit"),
@@ -417,6 +467,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     busy,
     progress,
     ingest,
+    shot,
+    openShot,
+    addShotPieces,
     updateDraft,
     beautifyDraft,
     confirmReview,

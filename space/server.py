@@ -58,7 +58,15 @@ STD = np.array([0.229, 0.224, 0.225], np.float32)
 GPU_SPACE = os.environ.get("GPU_SPACE", "vfilimonov/wardrobe-gpu")
 HF_TOKEN = os.environ.get("HF_TOKEN")
 # Garment words the try-off LoRA understands, by the app's piece kind.
-NOUNS = {"top": "top", "skirt": "skirt", "pants": "pants", "dress": "dress", "shoes": "pair of shoes", "bag": "handbag"}
+NOUNS = {
+    "top": "top",
+    "skirt": "skirt",
+    "pants": "pants",
+    "dress": "dress",
+    "jacket": "jacket",
+    "shoes": "pair of shoes",
+    "bag": "handbag",
+}
 
 STYLES = ("illustrated", "photo")
 

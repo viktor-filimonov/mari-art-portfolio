@@ -42,7 +42,7 @@ export type Item = Tag & {
   /** Size on the wearer, as a share of their height. Set when cut from an outfit photo. */
   fit?: { w: number; h: number };
   /** What the clothes parser called it; names the piece for the studio step. */
-  kind?: "top" | "skirt" | "pants" | "dress" | "shoes" | "bag";
+  kind?: "top" | "skirt" | "pants" | "dress" | "jacket" | "shoes" | "bag";
   /** The outfit photo it was cut from, while it is still in memory. */
   sourceUri?: string;
 };
@@ -124,6 +124,7 @@ export type TryOnSlot = "top" | "bottom" | "shoes" | "bag" | "outer";
 export type ScreenName =
   | "closet"
   | "add"
+  | "screenshot"
   | "review"
   | "outfit"
   | "day"
@@ -144,3 +145,9 @@ export interface WardrobeAdapter {
   createAvatar(uri: string): Promise<{ cutoutUri: string; engine: string }>;
   tryOn(input: { avatarUri: string; item: Item }): Promise<{ engine: string; slot: TryOnSlot }>;
 }
+
+/** A rectangle as fractions of an image's width and height. */
+export type Region = { x: number; y: number; w: number; h: number };
+
+/** A picked or pasted image, with its size in pixels. */
+export type Picked = { uri: string; width: number; height: number };
