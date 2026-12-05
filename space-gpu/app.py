@@ -100,15 +100,54 @@ STYLE = (
     "matte surfaces with soft, diffuse light, no glossy highlights, no wet or plastic shine"
 )
 
-# Brands are part of the piece: kept, and completed when the photo shows them only in part.
-BRANDING = (
-    "Keep any logo or print that is actually on it exactly where and as it is, drawn crisp and correct, and if "
-    "part of it is hidden or blurry, finish it the way that brand draws it. Invent none: if the picture shows no "
-    "logo, draw none."
+# A brand that can clearly be told is kept and drawn right; an unclear mark is left out rather
+# than copied garbled. The drawing model cannot judge that itself, so the model's own vision-language
+# encoder (Qwen2.5-VL) is asked first, and the drawing prompt follows its answer.
+BRAND_QUESTION = (
+    "Look at the {garment} in this picture. Is the logo, monogram or signature pattern of a fashion brand "
+    "clearly visible on it, so that you are sure which brand it is? If yes, answer with only the brand name. "
+    "If there is no logo, or it is blurry, garbled, made-up looking, or you are not sure, answer NONE."
 )
-STYLES = ("illustrated", "photo")
 
-NEGATIVE = "low quality, blurry, distorted, extra limbs, watermark, person, mannequin head, hands, glossy, plastic shine"
+
+@torch.no_grad()
+def brand_of(image: Image.Image, garment: str) -> str | None:
+    """The brand clearly shown on the garment, or None."""
+    if BACKEND != "qwen":
+        return None
+    try:
+        picture = image.convert("RGB")
+        picture.thumbnail((768, 768))
+        text = (
+            "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n"
+            "<|vision_start|><|image_pad|><|vision_end|>"
+            + BRAND_QUESTION.format(garment=garment)
+            + "<|im_end|>\n<|im_start|>assistant\n"
+        )
+        inputs = pipe.processor(text=[text], images=[picture], return_tensors="pt").to(pipe.text_encoder.device)
+        out = pipe.text_encoder.generate(**inputs, max_new_tokens=12, do_sample=False)
+        answer = pipe.processor.batch_decode(out[:, inputs["input_ids"].shape[1] :], skip_special_tokens=True)[0]
+    except Exception as error:
+        print("brand question failed:", repr(error)[:300], flush=True)
+        return None
+    name = "".join(ch for ch in answer.strip().splitlines()[0] if ch.isalnum() or ch in " &-.'").strip(" .")
+    print(f"brand of the {garment}: {answer.strip()!r}", flush=True)
+    if not name or "none" in name.lower() or len(name) > 30:
+        return None
+    return name
+
+
+def branding(brand: str | None) -> str:
+    if brand:
+        return (
+            f"It is a {brand} piece. Redraw its {brand} logo, monogram or pattern from scratch as the real {brand} "
+            f"mark, in the same place and colour: crisp, correct and symmetrical, the way {brand} makes it, not as "
+            "blurry or misshapen as it may look in the picture. Add no other lettering."
+        )
+    return (
+        "It carries no brand mark: remove every logo, emblem, monogram, letter and printed word you see on it and "
+        "paint those areas in the plain colour of the surface around them, so the piece is completely plain."
+    )
 
 
 def fit(image: Image.Image, long_side: int = 1024) -> Image.Image:
@@ -200,7 +239,7 @@ def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
         f"Redraw only the {garment} as {STYLE}. Keep its exact shape, cut, colour, pattern and details, "
         "and the true look of its fabric: knit, cotton and wool stay matte with no highlights; satin and silk are smooth, "
         "with few soft folds and only a gentle sheen, never crumpled or foil-like. "
-        f"{BRANDING} The {garment} alone, centred, on a plain white background: no other clothes, shoes or bags, no person, no added text.",
+        f"{branding(brand_of(shot, garment))} The {garment} alone, centred, on a plain white background: no other clothes, shoes or bags, no person, no added text.",
         shot.width,
         shot.height,
         seed,
@@ -215,6 +254,7 @@ STUDIO_STEPS = int(os.environ.get("STUDIO_STEPS", "8"))
 def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
     """Lift the garment off a photo or screenshot and draw it in the app's style, in one edit."""
     width, height = STUDIO_SIZE
+    brand = brand_of(image, garment)
     return edit(
         [fit(image, max(width, height))],
         f"Take only the {garment} from this picture and draw it on its own as {STYLE}: the {garment} alone, complete, "
@@ -222,7 +262,7 @@ def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
         "pattern and details, and no others. Draw every material matte, as gouache on paper: at most a thin soft "
         "highlight line, no large white reflections, nothing wet, glassy, patent or plastic-looking; even rubber, "
         "patent leather and satin get a soft satin finish, and silk has few soft folds, never crumpled or foil-like. "
-        f"{BRANDING} "
+        f"{branding(brand)} "
         "Leave out the person and every other item: no other clothes, shoes, bag or jewellery, no hands, "
         "and no text that is not on the piece itself.",
         width,
