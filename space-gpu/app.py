@@ -140,9 +140,9 @@ def brand_of(image: Image.Image, garment: str) -> str | None:
 def branding(brand: str | None) -> str:
     if brand:
         return (
-            f"It is a {brand} piece. Redraw its {brand} logo, monogram or pattern from scratch as the real {brand} "
-            f"mark, in the same place and colour: crisp, correct and symmetrical, the way {brand} makes it, not as "
-            "blurry or misshapen as it may look in the picture. Add no other lettering."
+            f"It is a {brand} piece. Keep its {brand} logo, monogram or pattern in the same place, size and colour as "
+            f"in the picture, and draw its shape correctly, crisp and symmetrical, the way {brand} makes it, even where "
+            "it looks blurry or misshapen in the picture. Add no other lettering."
         )
     return (
         "It carries no brand mark: remove every logo, emblem, monogram, letter and printed word you see on it and "
@@ -268,7 +268,7 @@ def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
         "highlight line, no large white reflections, nothing wet, glassy, patent or plastic-looking; even rubber, "
         "patent leather and satin get a soft satin finish, and silk has few soft folds, never crumpled or foil-like. "
         f"{branding(brand)} "
-        "Leave out the person and every other item: no other clothes, shoes, bag or jewellery, no hands, "
+        "Leave out the person and every other item: no hair, skin or hands, no other clothes, shoes, bag or jewellery, "
         "and no text that is not on the piece itself.",
         width,
         height,
@@ -384,10 +384,12 @@ def tryon(
     bag = any("bag" in name for _, name in pieces)
     if keep and style == "illustrated":
         prompt = (
-            f"The illustrated figure in image 1 is already dressed. Add {wear} to their outfit. "
+            f"The illustrated figure in image 1 is already dressed. Add {wear} to their outfit "
+            "(each piece is shown on a plain grey backdrop, which is not part of it). "
             "A new piece replaces only what it covers (new shoes replace the shoes, a new top replaces the top); "
             "every other piece they wear stays exactly as it is: same garment, cut, colour and pattern. "
-            "Copy each new piece's shape, colour, pattern and details exactly from its image, with its logos, monogram and lettering. "
+            "Copy each new piece exactly as it is drawn in its image: shape, colour, pattern and details, adding no logo, "
+            "letter or print that is not there. "
             + ("The bag hangs from the shoulder or the hand. " if bag else "")
             + f"Add nothing else. Keep the figure's face, hair, body, pose and framing exactly the same, drawn as {STYLE}. "
             "Full body from head to feet, plain white background, no added text."
@@ -400,9 +402,10 @@ def tryon(
         )
     elif style == "illustrated":
         prompt = (
-            f"The illustrated figure in image 1 now wears {wear}, replacing the plain basics they wear now. "
-            "Copy each piece's shape, colour, pattern and details exactly, with its logos, monogram and lettering, "
-            "and let the clothes drape naturally on the body. "
+            f"The illustrated figure in image 1 now wears {wear}, replacing the plain basics they wear now "
+            "(each piece is shown on a plain grey backdrop, which is not part of it). "
+            "Copy each piece exactly as it is drawn in its image: shape, colour, pattern and details, adding no logo, "
+            "letter or print that is not there, and let the clothes drape naturally on the body. "
             + ("The bag hangs from the shoulder or the hand. " if bag else "Add nothing that is not in the images: no bag, no jewellery. ")
             + 
             f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "

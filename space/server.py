@@ -37,7 +37,7 @@ import time
 
 import numpy as np
 import onnxruntime as ort
-from PIL import Image
+from PIL import Image, ImageDraw
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
@@ -226,6 +226,25 @@ def figure(person: Image.Image) -> Image.Image:
     return cut_out(drawn, trim=False)
 
 
+BACKDROP = (214, 214, 214)
+
+
+def on_grey(image: Image.Image) -> Image.Image:
+    """A piece on a plain grey backdrop: cut out pieces by their alpha, drawings on white by filling the
+    white that reaches the edges."""
+    if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+        rgba = image.convert("RGBA")
+        plate = Image.new("RGB", rgba.size, BACKDROP)
+        plate.paste(rgba, mask=rgba.getchannel("A"))
+        return plate
+    picture = image.convert("RGB")
+    w, h = picture.size
+    for corner in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if min(picture.getpixel(corner)) >= 225:
+            ImageDraw.floodfill(picture, corner, BACKDROP, thresh=24)
+    return picture
+
+
 def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str = "illustrated", keep: bool = False) -> Image.Image:
     """The person redrawn wearing up to three pieces, a top or dress first; with `keep`, the
     person is an earlier look and the pieces are added to it."""
@@ -236,7 +255,8 @@ def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str
 
         def sent(name: str, image: Image.Image):
             path = os.path.join(folder, f"{name}.jpg")
-            picture = on_white(image)
+            # Pieces go on grey, so a white piece drawn on white keeps its colour; the person stays on white.
+            picture = on_white(image) if name == "person" else on_grey(image)
             picture.thumbnail((768, 768))
             picture.save(path, "JPEG", quality=90)
             return handle_file(path)
@@ -513,7 +533,10 @@ def redraw_seed() -> None:
                 source = Image.open(os.path.join(folder if "/" not in job["source"] else HERE, job["source"]))
                 source.load()
             if job.get("pieces"):
-                pieces = [(Image.open(os.path.join(HERE, path)), name) for path, name in job["pieces"]]
+                pieces = [
+                    (made[path[4:]] if path.startswith("out:") else Image.open(os.path.join(HERE, path)), name)
+                    for path, name in job["pieces"]
+                ]
                 out = tryon(source, pieces, job.get("style", "illustrated"), bool(job.get("keep")))
             elif job.get("turn"):
                 out = turnaround(source)
