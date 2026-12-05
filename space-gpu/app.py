@@ -263,8 +263,9 @@ def draw_piece(image: Image.Image, garment: str, seed) -> Image.Image:
     return edit(
         [fit(image, max(width, height))],
         f"Take only the {garment} from this picture and draw it on its own as {STYLE}: the {garment} alone, complete, "
-        "front view, neatly laid out and centred on a plain white background. Keep its exact shape, cut, colour, "
-        "pattern and details, and no others. Draw every material matte, as gouache on paper: at most a thin soft "
+        "front view, neatly laid out and centred on a plain white background. Keep its exact shape, cut, pattern and "
+        "details, and no others, and exactly the same colour and shade as in the picture, never lighter, darker or "
+        "another hue (seen past the lighting of the photo: a white piece in shade is still white). Draw every material matte, as gouache on paper: at most a thin soft "
         "highlight line, no large white reflections, nothing wet, glassy, patent or plastic-looking; even rubber, "
         "patent leather and satin get a soft satin finish, and silk has few soft folds, never crumpled or foil-like. "
         f"{branding(brand)} "
@@ -382,14 +383,20 @@ def tryon(
             generator=generator(seed),
         ).images[0]
     bag = any("bag" in name for _, name in pieces)
+    # Each piece comes over as it was drawn: its colour exactly, and a logo only if the drawing has one.
+    faithful = (
+        "Copy each piece exactly as it is drawn in its image: the same shape, cut, pattern and details, and exactly "
+        "the same colour and shade, never lighter, darker or another hue (white stays white, black stays black). "
+        "A logo, monogram or lettering comes over only if it is drawn on the piece; a piece drawn without one stays "
+        "plain, with nothing added or invented. "
+    )
     if keep and style == "illustrated":
         prompt = (
             f"The illustrated figure in image 1 is already dressed. Add {wear} to their outfit "
             "(each piece is shown on a plain grey backdrop, which is not part of it). "
             "A new piece replaces only what it covers (new shoes replace the shoes, a new top replaces the top); "
             "every other piece they wear stays exactly as it is: same garment, cut, colour and pattern. "
-            "Copy each new piece exactly as it is drawn in its image: shape, colour, pattern and details, adding no logo, "
-            "letter or print that is not there. "
+            + faithful
             + ("The bag hangs from the shoulder or the hand. " if bag else "")
             + f"Add nothing else. Keep the figure's face, hair, body, pose and framing exactly the same, drawn as {STYLE}. "
             "Full body from head to feet, plain white background, no added text."
@@ -397,15 +404,16 @@ def tryon(
     elif keep:
         prompt = (
             f"The person in image 1 is already dressed. Add {wear} to their outfit, replacing only what each piece covers. "
-            "Keep every other piece of clothing, the face, hair, body shape and pose exactly the same. "
+            + faithful
+            + "Keep every other piece of clothing, the face, hair, body shape and pose exactly the same. "
             "Full body, plain white background."
         )
     elif style == "illustrated":
         prompt = (
             f"The illustrated figure in image 1 now wears {wear}, replacing the plain basics they wear now "
             "(each piece is shown on a plain grey backdrop, which is not part of it). "
-            "Copy each piece exactly as it is drawn in its image: shape, colour, pattern and details, adding no logo, "
-            "letter or print that is not there, and let the clothes drape naturally on the body. "
+            + faithful
+            + "Let the clothes drape naturally on the body. "
             + ("The bag hangs from the shoulder or the hand. " if bag else "Add nothing that is not in the images: no bag, no jewellery. ")
             + 
             f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "
@@ -414,7 +422,8 @@ def tryon(
     else:
         prompt = (
             f"The person in image 1 now wears {wear}, replacing their clothes. "
-            "Keep the person's face, hair, body shape and pose exactly the same. "
+            + faithful
+            + "Keep the person's face, hair, body shape and pose exactly the same. "
             "Full body, plain white background."
         )
     result = edit(
