@@ -82,17 +82,41 @@ export function TryOnScreen() {
   const canRender = serverAvailable() && Boolean(avatar) && lookPieces.length > 0 && !busy;
   const canDrawFigure = serverAvailable() && Boolean(avatar) && !avatar?.drawn && !busy;
   const canSwitchFigure = Boolean(avatar?.drawnUri && avatar?.photoUri);
-  const pieceName = (item: Item) => `${colorLabel[item.colors[0]]} ${item.kind ?? categoryLabel[item.category]}`.toLowerCase();
+  // No colour in the name: a wrong guess would win over the picture.
+  const pieceName = (item: Item) => (item.kind === "pants" ? "trousers" : (item.kind ?? categoryLabel[item.category])).toLowerCase();
+
+  // A look already drawn with some of these pieces (the most of them) is dressed further, so
+  // what was on stays as it was drawn. It may also wear pieces now swapped for others of the same
+  // kind (other shoes, another bag): the new piece replaces them. Otherwise the bare figure is dressed.
+  const lookPrefix = lookKey.slice(0, lookKey.lastIndexOf(":") + 1);
+  const startFrom = () => {
+    const wanted = new Map(lookPieces.map((item) => [item.id, item]));
+    let best: { uri: string; ids: string[]; shared: number } | null = null;
+    for (const [key, uri] of Object.entries(renders)) {
+      if (!key.startsWith(lookPrefix)) continue;
+      const ids = key.slice(lookPrefix.length).split("+").filter(Boolean);
+      const shared = ids.filter((id) => wanted.has(id));
+      if (!shared.length || shared.length >= wanted.size) continue;
+      const adding = new Set(lookPieces.filter((item) => !ids.includes(item.id)).map((item) => item.category));
+      const swapped = ids.filter((id) => !wanted.has(id)).map((id) => items.find((item) => item.id === id)?.category);
+      if (!swapped.every((category) => category && adding.has(category))) continue;
+      if (!best || shared.length > best.shared) best = { uri, ids, shared: shared.length };
+    }
+    return best;
+  };
 
   const render = async () => {
     if (!avatar || !lookPieces.length || inFlight[lookKey]) return;
     const key = lookKey;
     const drawn = Boolean(avatar.drawn);
     setInFlight((current) => ({ ...current, [key]: true }));
+    const from = startFrom();
+    const adding = from ? lookPieces.filter((item) => !from.ids.includes(item.id)) : lookPieces;
     const answer = await renderLook(
-      avatar.cutoutUri,
-      lookPieces.map((item) => ({ uri: item.cropUri, name: pieceName(item) })),
+      from ? from.uri : avatar.cutoutUri,
+      adding.map((item) => ({ uri: item.cropUri, name: pieceName(item) })),
       drawn ? "illustrated" : "photo",
+      Boolean(from),
     );
     // A drawing comes back on white; the white around the figure is cleared here.
     const uri = answer && drawn ? await clearWhite(answer, true) : answer;
@@ -125,6 +149,14 @@ export function TryOnScreen() {
       : "Could not draw this look right now. The collage stays."
     : "";
   const drawingThis = waiting || Boolean(inFlight[lookKey]);
+
+  // While the next look is drawn, the last one stays on the figure rather than the bare figure.
+  const [lastLook, setLastLook] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!drawnMode || !worn.length) setLastLook(undefined);
+    else if (renderedNow) setLastLook(renderedNow);
+  }, [drawnMode, worn.length, renderedNow]);
+  const onStage = renderedNow ?? (drawnMode && drawingThis ? lastLook : undefined);
 
   // The turntable is drawn only when asked for, once per look, and shown while it is switched on.
   const [spinKey, setSpinKey] = useState<string | null>(null);
@@ -209,8 +241,8 @@ export function TryOnScreen() {
       </View>
       <Podium
         avatar={avatar}
-        worn={renderedNow || drawnMode ? [] : worn}
-        previewUri={renderedNow}
+        worn={onStage || drawnMode ? [] : worn}
+        previewUri={onStage}
         height={figureHeight}
         views={drawnMode && spinning ? shownTurn : undefined}
       />

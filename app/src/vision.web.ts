@@ -719,6 +719,7 @@ export async function renderLook(
   personUri: string,
   pieces: LookPiece[],
   style: DrawStyle = "illustrated",
+  keep = false,
 ): Promise<string | null> {
   if (!serverAvailable() || !pieces.length) return null;
   try {
@@ -726,6 +727,7 @@ export async function renderLook(
       person: await asDataUrl(personUri, 768),
       pieces: await Promise.all(pieces.slice(0, 3).map(async (piece) => ({ image: await asDataUrl(piece.uri, 640), name: piece.name }))),
       style,
+      keep,
     });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 300_000);

@@ -226,8 +226,9 @@ def figure(person: Image.Image) -> Image.Image:
     return cut_out(drawn, trim=False)
 
 
-def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str = "illustrated") -> Image.Image:
-    """The person redrawn wearing up to three pieces, a top or dress first."""
+def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str = "illustrated", keep: bool = False) -> Image.Image:
+    """The person redrawn wearing up to three pieces, a top or dress first; with `keep`, the
+    person is an earlier look and the pieces are added to it."""
     from gradio_client import handle_file
 
     pieces = pieces[:3]
@@ -244,7 +245,7 @@ def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str
         names = [name for _, name in pieces]
         images += [None] * (3 - len(images))
         names += [""] * (3 - len(names))
-        result = gpu_client().predict(sent("person", person), *images, *names, 0, style, api_name="/tryon")
+        result = gpu_client().predict(sent("person", person), *images, *names, 0, style, keep, api_name="/tryon")
     drawn = Image.open(result_path(result))
     # A drawing comes back on plain white, which the app clears itself; that saves a slow cutout here.
     return drawn.convert("RGB") if style == "illustrated" else cut_out(drawn)
@@ -264,7 +265,8 @@ def plain(text: str | None, limit: int = 60) -> str:
 
 
 async def tryon_route(request: Request) -> Response:
-    """JSON {person, pieces: [{image, name}], style}; the older {top, bottom, top_name, bottom_name} works too."""
+    """JSON {person, pieces: [{image, name}], style, keep}; keep means the person is an earlier look to add to.
+    The older {top, bottom, top_name, bottom_name} works too."""
     body = await request.body()
     if not body or len(body) > 4 * MAX_BYTES:
         return JSONResponse({"error": "send JSON with a person and pieces"}, status_code=400)
@@ -286,7 +288,7 @@ async def tryon_route(request: Request) -> Response:
         for at, (image, name) in enumerate(pieces):
             log_image(f"tryon-in-{at}-{name.replace(' ', '_')}", image, 0)
     try:
-        out = await run_in_threadpool(tryon, person, pieces, style_of(data.get("style")))
+        out = await run_in_threadpool(tryon, person, pieces, style_of(data.get("style")), data.get("keep") is True)
     except Exception as error:
         print("tryon failed:", repr(error)[:500], flush=True)
         return JSONResponse({"error": "the try-on step failed", "detail": str(error)[:300]}, status_code=502)
@@ -498,20 +500,26 @@ def redraw_seed() -> None:
     except Exception as error:
         print("REDRAW-ERROR setup", repr(error)[:300], flush=True)
         return
+    made: dict[str, Image.Image] = {}
     for job in jobs:
         started = time.time()
         try:
-            source = Image.open(os.path.join(folder if "/" not in job["source"] else HERE, job["source"]))
-            source.load()
+            if job["source"].startswith("out:"):
+                # An earlier job's drawing, to dress further.
+                source = made[job["source"][4:]]
+            else:
+                source = Image.open(os.path.join(folder if "/" not in job["source"] else HERE, job["source"]))
+                source.load()
             if job.get("pieces"):
                 pieces = [(Image.open(os.path.join(HERE, path)), name) for path, name in job["pieces"]]
-                out = tryon(source, pieces, job.get("style", "illustrated"))
+                out = tryon(source, pieces, job.get("style", "illustrated"), bool(job.get("keep")))
             elif job.get("turn"):
                 out = turnaround(source)
             elif job.get("figure"):
                 out = figure(source)
             else:
                 out = studio(source, job.get("kind", ""), "", "illustrated", 0, job.get("garment"))
+            made[job["out"]] = out
             log_image(job["out"], out, time.time() - started, full=True)
         except Exception as error:
             print(f"SELFTEST-ERROR {job.get('out')} after {time.time() - started:.0f}s:", repr(error)[:400], flush=True)

@@ -273,8 +273,11 @@ def tryon(
     third_name: str,
     seed: int = 0,
     style: str = "photo",
+    keep: bool = False,
 ) -> Image.Image:
-    """The person wearing up to three pieces: a top or dress first, then a bottom, shoes or a bag."""
+    """The person wearing up to three pieces: a top or dress first, then a bottom, shoes or a bag.
+    With `keep`, the person is already dressed (an earlier look): the pieces are added to what
+    they wear, which stays as it is."""
     if person is None or first is None:
         raise gr.Error("Send a person and at least one piece.")
     started = time.time()
@@ -297,11 +300,28 @@ def tryon(
             guidance_scale=2.5,
             generator=generator(seed),
         ).images[0]
-    if style == "illustrated":
+    bag = any("bag" in name for _, name in pieces)
+    if keep and style == "illustrated":
+        prompt = (
+            f"The illustrated figure in image 1 is already dressed. Add {wear} to their outfit. "
+            "A new piece replaces only what it covers (new shoes replace the shoes, a new top replaces the top); "
+            "every other piece they wear stays exactly as it is: same garment, cut, colour and pattern. "
+            "Copy each new piece's shape, colour, pattern and details exactly from its image. "
+            + ("The bag hangs from the shoulder or the hand. " if bag else "")
+            + f"Add nothing else. Keep the figure's face, hair, body, pose and framing exactly the same, drawn as {STYLE}. "
+            "Full body from head to feet, plain white background, no text."
+        )
+    elif keep:
+        prompt = (
+            f"The person in image 1 is already dressed. Add {wear} to their outfit, replacing only what each piece covers. "
+            "Keep every other piece of clothing, the face, hair, body shape and pose exactly the same. "
+            "Full body, plain white background."
+        )
+    elif style == "illustrated":
         prompt = (
             f"The illustrated figure in image 1 now wears {wear}, replacing the plain basics they wear now. "
             "Copy each piece's shape, colour, pattern and details exactly, and let the clothes drape naturally on the body. "
-            + ("The bag hangs from the shoulder or the hand. " if any("bag" in name for _, name in pieces) else "Add nothing that is not in the images: no bag, no jewellery. ")
+            + ("The bag hangs from the shoulder or the hand. " if bag else "Add nothing that is not in the images: no bag, no jewellery. ")
             + 
             f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "
             "Full body from head to feet, plain white background, no text."
@@ -322,7 +342,7 @@ def tryon(
         steps=TRYON_STEPS,
         area=TRYON_AREA,
     )
-    print(f"tryon: {len(pieces)} pieces, {time.time() - started:.1f}s on the GPU", flush=True)
+    print(f"tryon: {len(pieces)} pieces{' added' if keep else ''}, {time.time() - started:.1f}s on the GPU", flush=True)
     return result
 
 
@@ -402,9 +422,10 @@ with gr.Blocks(title="Wardrobe GPU") as demo:
             on_third_name = gr.Textbox(value="black shoes", label="Third")
             on_seed = gr.Number(value=0, precision=0, label="Seed (-1 random)")
             on_style = gr.Dropdown(list(STYLES), value="illustrated", label="Style")
+            on_keep = gr.Checkbox(value=False, label="Add to what the person wears")
         gr.Button("Try on").click(
             tryon,
-            [on_person, on_first, on_second, on_third, on_first_name, on_second_name, on_third_name, on_seed, on_style],
+            [on_person, on_first, on_second, on_third, on_first_name, on_second_name, on_third_name, on_seed, on_style, on_keep],
             on_out,
             api_name="tryon",
         )
