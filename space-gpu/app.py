@@ -383,12 +383,11 @@ def tryon(
             generator=generator(seed),
         ).images[0]
     bag = any("bag" in name for _, name in pieces)
-    # Each piece comes over as it was drawn: its colour exactly, and a logo only if the drawing has one.
+    # Each piece comes over as it was drawn, its colour exactly. Logos are not named here: naming them, even
+    # to forbid them, makes the model write made-up ones; a logo on the drawn piece comes over with it.
     faithful = (
         "Copy each piece exactly as it is drawn in its image: the same shape, cut, pattern and details, and exactly "
         "the same colour and shade, never lighter, darker or another hue (white stays white, black stays black). "
-        "A logo, monogram or lettering comes over only if it is drawn on the piece; a piece drawn without one stays "
-        "plain, with nothing added or invented. "
     )
     if keep and style == "illustrated":
         prompt = (
@@ -399,7 +398,7 @@ def tryon(
             + faithful
             + ("The bag hangs from the shoulder or the hand. " if bag else "")
             + f"Add nothing else. Keep the figure's face, hair, body, pose and framing exactly the same, drawn as {STYLE}. "
-            "Full body from head to feet, plain white background, no added text."
+            "Full body from head to feet, plain white background, no text."
         )
     elif keep:
         prompt = (
@@ -417,7 +416,7 @@ def tryon(
             + ("The bag hangs from the shoulder or the hand. " if bag else "Add nothing that is not in the images: no bag, no jewellery. ")
             + 
             f"Keep the figure's face, hair, body, pose and framing exactly the same, and draw everything as {STYLE}. "
-            "Full body from head to feet, plain white background, no added text."
+            "Full body from head to feet, plain white background, no text."
         )
     else:
         prompt = (
