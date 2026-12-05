@@ -16,9 +16,11 @@ Backends, chosen with the BACKEND variable:
 Called by the wardrobe server (space/server.py) with gradio_client.
 """
 
+import contextlib
 import math
 import os
 import random
+import time
 
 import gradio as gr
 import spaces
@@ -72,6 +74,12 @@ else:
         weight_name="Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors",
         adapter_name="lightning",
     )
+    # The 4-step distillation: half the steps, for the try-on the app waits on.
+    pipe.load_lora_weights(
+        "lightx2v/Qwen-Image-Edit-2511-Lightning",
+        weight_name="Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+        adapter_name="lightning4",
+    )
     pipe.load_lora_weights(
         "prithivMLmods/QIE-2511-Extract-Outfit", weight_name="QIE-2511-Extract-Outfit-4200.safetensors", adapter_name="extract"
     )
@@ -104,6 +112,23 @@ def fit(image: Image.Image, long_side: int = 1024) -> Image.Image:
     return image.resize((w, h), Image.LANCZOS)
 
 
+def padded(image: Image.Image, ratio: float = 0.5) -> Image.Image:
+    """RGB on white, widened with white to at least `ratio` (width / height), so a narrow
+    cutout is never stretched by the multiple-of-16 rounding in `fit`."""
+    if image.mode in ("RGBA", "LA", "P"):
+        image = image.convert("RGBA")
+        plate = Image.new("RGB", image.size, "white")
+        plate.paste(image, mask=image.getchannel("A"))
+        image = plate
+    image = image.convert("RGB")
+    width = max(image.width, round(image.height * ratio))
+    if width == image.width:
+        return image
+    plate = Image.new("RGB", (width, image.height), "white")
+    plate.paste(image, ((width - image.width) // 2, 0))
+    return plate
+
+
 def generator(seed) -> torch.Generator:
     if seed is None or int(seed) < 0:
         seed = random.randint(0, 2**31 - 1)
@@ -115,19 +140,50 @@ def clean(text: str, fallback: str) -> str:
     return text or fallback
 
 
-def edit(images: list[Image.Image], prompt: str, width: int, height: int, seed, negative: str = NEGATIVE) -> Image.Image:
-    """One Qwen edit with the Lightning LoRA alone."""
-    pipe.set_adapters(["lightning"], adapter_weights=[1.0])
-    return pipe(
-        image=images,
-        prompt=prompt,
-        negative_prompt=negative,
-        width=width,
-        height=height,
-        num_inference_steps=8,
-        true_cfg_scale=1.0,
-        generator=generator(seed),
-    ).images[0]
+@contextlib.contextmanager
+def reference_area(area: int | None):
+    """The edit pipeline scales every reference image to about 1 MP before encoding it,
+    which with a figure and three pieces costs more than the drawing itself. `area`
+    (in pixels) caps that for one call."""
+    if area is None or BACKEND != "qwen":
+        yield
+        return
+    import diffusers.pipelines.qwenimage.pipeline_qwenimage_edit_plus as plus
+
+    before = plus.VAE_IMAGE_SIZE
+    plus.VAE_IMAGE_SIZE = area
+    try:
+        yield
+    finally:
+        plus.VAE_IMAGE_SIZE = before
+
+
+def edit(
+    images: list[Image.Image],
+    prompt: str,
+    width: int,
+    height: int,
+    seed,
+    negative: str = NEGATIVE,
+    steps: int = 8,
+    area: int | None = None,
+) -> Image.Image:
+    """One Qwen edit with a Lightning LoRA alone: 8 steps, or 4 for speed."""
+    pipe.set_adapters(["lightning4" if steps <= 4 else "lightning"], adapter_weights=[1.0])
+    started = time.time()
+    with reference_area(area):
+        result = pipe(
+            image=images,
+            prompt=prompt,
+            negative_prompt=negative,
+            width=width,
+            height=height,
+            num_inference_steps=steps,
+            true_cfg_scale=1.0,
+            generator=generator(seed),
+        ).images[0]
+    print(f"edit: {len(images)} images, {width}x{height}, {steps} steps, {time.time() - started:.1f}s", flush=True)
+    return result
 
 
 def illustrate_piece(shot: Image.Image, garment: str, seed) -> Image.Image:
@@ -199,7 +255,14 @@ def avatar(person: Image.Image, seed: int = 0) -> Image.Image:
     )
 
 
-@spaces.GPU(duration=120, size="xlarge")
+# Try-on is what the app waits on, so it trades a little detail for speed: a smaller
+# canvas, smaller reference latents and 4 steps.
+TRYON_SIDE = int(os.environ.get("TRYON_SIDE", "896"))
+TRYON_AREA = int(os.environ.get("TRYON_AREA", str(448 * 896)))
+TRYON_STEPS = int(os.environ.get("TRYON_STEPS", "4"))
+
+
+@spaces.GPU(duration=45, size="xlarge")
 def tryon(
     person: Image.Image,
     first: Image.Image,
@@ -214,12 +277,13 @@ def tryon(
     """The person wearing up to three pieces: a top or dress first, then a bottom, shoes or a bag."""
     if person is None or first is None:
         raise gr.Error("Send a person and at least one piece.")
-    person = fit(person)
+    started = time.time()
+    person = fit(padded(person), TRYON_SIDE if BACKEND == "qwen" else 1024)
     pieces = [(first, clean(first_name, "top"))]
     for image, name in ((second, second_name), (third, third_name)):
         if image is not None:
             pieces.append((image, clean(name, "piece")))
-    images = [person] + [fit(image, 768) for image, _ in pieces]
+    images = [person] + [fit(image, min(768, TRYON_SIDE)) for image, _ in pieces]
     named = [f"the {name} from image {at + 2}" for at, (_, name) in enumerate(pieces)]
     wear = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
     if BACKEND == "klein":
@@ -248,7 +312,18 @@ def tryon(
             "Keep the person's face, hair, body shape and pose exactly the same. "
             "Full body, plain white background."
         )
-    return edit(images, prompt, person.width, person.height, seed, "low quality, blurry, distorted, extra limbs, text, watermark")
+    result = edit(
+        images,
+        prompt,
+        person.width,
+        person.height,
+        seed,
+        "low quality, blurry, distorted, extra limbs, text, watermark",
+        steps=TRYON_STEPS,
+        area=TRYON_AREA,
+    )
+    print(f"tryon: {len(pieces)} pieces, {time.time() - started:.1f}s on the GPU", flush=True)
+    return result
 
 
 # The camera goes once round the figure, clockwise from the front.

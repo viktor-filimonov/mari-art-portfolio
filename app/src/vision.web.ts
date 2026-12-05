@@ -695,8 +695,11 @@ async function asDataUrl(uri: string, maxSide = 1024): Promise<string> {
   const image = await loadImage(uri);
   const k = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
   const [canvas, ctx] = canvasOf(image.naturalWidth * k, image.naturalHeight * k);
+  // JPEG on white: a fraction of a PNG's bytes, and the server puts cutouts on white anyway.
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/png");
+  return canvas.toDataURL("image/jpeg", 0.9);
 }
 
 async function readAsDataUrl(blob: Blob): Promise<string> {
@@ -720,8 +723,8 @@ export async function renderLook(
   if (!serverAvailable() || !pieces.length) return null;
   try {
     const body = JSON.stringify({
-      person: await asDataUrl(personUri),
-      pieces: await Promise.all(pieces.slice(0, 3).map(async (piece) => ({ image: await asDataUrl(piece.uri, 768), name: piece.name }))),
+      person: await asDataUrl(personUri, 768),
+      pieces: await Promise.all(pieces.slice(0, 3).map(async (piece) => ({ image: await asDataUrl(piece.uri, 640), name: piece.name }))),
       style,
     });
     const controller = new AbortController();

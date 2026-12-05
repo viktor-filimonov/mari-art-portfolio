@@ -113,7 +113,7 @@ export function TryOnScreen() {
   const waiting = drawnMode && canRender && !renders[lookKey] && !failed[lookKey];
   useEffect(() => {
     if (!waiting || inFlight[lookKey]) return;
-    const timer = setTimeout(() => void render(), 1500);
+    const timer = setTimeout(() => void render(), 700);
     return () => clearTimeout(timer);
     // render reads the same values; listing it would restart the wait on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,7 +216,7 @@ export function TryOnScreen() {
       />
       {drawingThis && drawnMode ? (
         <View style={styles.drawing}>
-          <Working label="Dressing your figure, about 20 seconds" />
+          <Working label="Dressing your figure, about 10 seconds" />
         </View>
       ) : turning === lookKey ? (
         <View style={styles.drawing}>

@@ -228,8 +228,8 @@ def tryon(person: Image.Image, pieces: list[tuple[Image.Image, str]], style: str
         def sent(name: str, image: Image.Image):
             path = os.path.join(folder, f"{name}.jpg")
             picture = on_white(image)
-            picture.thumbnail((1024, 1024))
-            picture.save(path, "JPEG", quality=92)
+            picture.thumbnail((768, 768))
+            picture.save(path, "JPEG", quality=90)
             return handle_file(path)
 
         images = [sent(f"piece{at}", image) for at, (image, _) in enumerate(pieces)]
