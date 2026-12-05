@@ -5,7 +5,7 @@ import { createAdapter } from "./provider";
 import { resizeLongEdge } from "./resize";
 import { loadSeed } from "./seed";
 import type { Avatar, Draft, Item, Outfit, Photo, ScreenName, Tag } from "./types";
-import { analyze, drawFigure, serverAvailable, studioPlate, studioShot, turnAround, visionAvailable } from "./vision";
+import { analyze, drawFigure, serverAvailable, studioPlate, studioShot, visionAvailable } from "./vision";
 
 const topFile = require("../assets/closet/01-top.png") as number;
 const skirtFile = require("../assets/closet/02-skirt.png") as number;
@@ -345,7 +345,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           photoUri: parsed.person.uri,
           photoBaseUri: parsed.person.baseUri,
         });
-        if (drawn) turnFigure(drawn);
       } else {
         const cut = await adapter.cutout(resized);
         const created = await adapter.createAvatar(cut.cropUri);
@@ -375,7 +374,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const drawn = await drawFigure(photoUri);
       if (!drawn) return;
-      turnFigure(drawn);
       setAvatar((current) =>
         current
           ? {
@@ -403,13 +401,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return { ...current, cutoutUri: current.photoUri, baseUri: current.photoBaseUri ?? current.photoUri, drawn: false };
       }
       return current;
-    });
-  };
-
-  // The drawn figure from all round, made in the background once the figure is drawn.
-  const turnFigure = (drawn: string) => {
-    void turnAround(drawn).then((turn) => {
-      if (turn) setAvatar((current) => (current && current.drawnUri === drawn ? { ...current, turn } : current));
     });
   };
 

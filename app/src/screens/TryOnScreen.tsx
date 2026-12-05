@@ -104,11 +104,6 @@ export function TryOnScreen() {
     if (uri) {
       setRenders((current) => ({ ...current, [key]: uri }));
       setShowRender(true);
-      if (drawn) {
-        void turnAround(uri).then((turn) => {
-          if (turn) setTurns((current) => ({ ...current, [key]: turn }));
-        });
-      }
     } else {
       setFailed((current) => ({ ...current, [key]: true }));
     }
@@ -130,6 +125,28 @@ export function TryOnScreen() {
       : "Could not draw this look right now. The collage stays."
     : "";
   const drawingThis = waiting || Boolean(inFlight[lookKey]);
+
+  // The turntable is drawn only when asked for, once per look, and shown while it is switched on.
+  const [spinKey, setSpinKey] = useState<string | null>(null);
+  const [turning, setTurning] = useState<string | null>(null);
+  const shownTurn = worn.length ? turns[lookKey] : (turns[lookKey] ?? avatar?.turn);
+  const spinning = spinKey === lookKey && Boolean(shownTurn);
+  const turnFigure = renders[lookKey] ?? (worn.length ? undefined : avatar?.cutoutUri);
+  const canTurn = drawnMode && Boolean(turnFigure) && !drawingThis;
+  const toggleTurn = async () => {
+    if (spinKey === lookKey) {
+      setSpinKey(null);
+      return;
+    }
+    setSpinKey(lookKey);
+    if (shownTurn || !turnFigure || turning) return;
+    const key = lookKey;
+    setTurning(key);
+    const turn = await turnAround(turnFigure);
+    setTurning(null);
+    if (turn) setTurns((current) => ({ ...current, [key]: turn }));
+    else setSpinKey(null);
+  };
 
   const isOn = (item: Item) => worn.some((entry) => entry.id === item.id);
   const toggle = (item: Item) => {
@@ -168,6 +185,15 @@ export function TryOnScreen() {
         <IconButton icon="user" label="Change your photo" onPress={() => setScreen("avatar")} />
         <IconButton icon="sparkle" label="Style me" onPress={() => void styleMe()} disabled={items.length === 0} />
         {canDrawFigure ? <IconButton icon="pen" label="Draw my figure" onPress={() => void drawAvatar()} /> : null}
+        {canTurn ? (
+          <IconButton
+            icon="turn"
+            label={spinKey === lookKey ? "Stop turning" : "Turn the figure around"}
+            active={spinKey === lookKey}
+            onPress={() => void toggleTurn()}
+            disabled={turning !== null && turning !== lookKey}
+          />
+        ) : null}
         {canRender && !drawnMode ? (
           <IconButton icon="image" label="Draw me in this look" onPress={() => void render()} disabled={Boolean(inFlight[lookKey])} />
         ) : null}
@@ -186,11 +212,15 @@ export function TryOnScreen() {
         worn={renderedNow || drawnMode ? [] : worn}
         previewUri={renderedNow}
         height={figureHeight}
-        views={drawnMode ? (worn.length ? turns[lookKey] : avatar?.turn) : undefined}
+        views={drawnMode && spinning ? shownTurn : undefined}
       />
       {drawingThis && drawnMode ? (
         <View style={styles.drawing}>
-          <Working label="Dressing your figure, about a minute" />
+          <Working label="Dressing your figure, about 20 seconds" />
+        </View>
+      ) : turning === lookKey ? (
+        <View style={styles.drawing}>
+          <Working label="Turning your figure, about half a minute" />
         </View>
       ) : null}
       <View style={styles.wornStrip}>

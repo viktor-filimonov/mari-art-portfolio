@@ -19,7 +19,7 @@ POST /api/avatar  body: a photo or cutout of the person
                   reply: a PNG with transparency, the same size as the photo: the
                   person redrawn as the app's illustrated figure in plain basics
 POST /api/turnaround  body: the figure (a cutout, ideally the drawn one)
-                  reply: a JPEG strip of 8 views on white, 768x1024 each, front first and
+                  reply: a JPEG strip of 8 views on white, 576x768 each, front first and
                   then round clockwise; X-Frames gives the count
 Studio and try-on take style=illustrated (the default) or style=photo.
 GET  /api/health  reply: {"ok": true, ...}
@@ -362,7 +362,7 @@ async def avatar_route(request: Request) -> Response:
     )
 
 
-FRAME = (768, 1024)
+FRAME = (576, 768)
 
 
 def staged(figure_image: Image.Image) -> Image.Image:

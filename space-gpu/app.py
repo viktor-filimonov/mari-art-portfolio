@@ -270,7 +270,8 @@ def turnaround(image: Image.Image, seed: int = 0) -> Image.Image:
         raise gr.Error("Send a figure.")
     if BACKEND == "klein":
         raise gr.Error("The turntable needs the qwen backend.")
-    front = fit(image)
+    # Small views: the turntable shows them a few hundred px tall, and they draw ~1.7x faster.
+    front = fit(image, 768)
     frames = [front]
     pipe.set_adapters(["lightning", "angles"], adapter_weights=[1.0, 0.9])
     for angle in ANGLES:
