@@ -1,0 +1,6 @@
+{
+  "name": "wardrobe-vercel",
+  "private": true,
+  "type": "module",
+  "description": "Vercel functions for the web app in app/ (see vercel.json); the app itself has its own package.json"
+}

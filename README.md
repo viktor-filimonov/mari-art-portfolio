@@ -85,6 +85,15 @@ npm run build
 
 `make-seed.mjs` drives the built app in a headless browser and writes the cutouts to `public/seed` (git-ignored); the app reads `./seed/seed.json` when it starts.
 
+
+## Hosting the app on Vercel
+
+The web app can also be served from Vercel, with the server and the GPU staying on the private Hugging Face Spaces. `vercel.json` at the repository root builds `app/` (the same `build-web.mjs`, so the two open models ship with it) and sends every `/api/*` call through `api/proxy.js` to the wardrobe Space, adding the Space token there, so neither Space has to be public and the token never reaches the browser. `app/public/seed` is not in git, so a Vercel build carries no personal photos: it opens on the drawn sample closet.
+
+1. In Vercel, add a project from this repository with the root directory left at the repository root (framework: Other; `vercel.json` sets the rest).
+2. Environment variables: `HF_TOKEN`, a Hugging Face read token that can open the private Space; optionally `ACCESS_CODE`, which closes the app and its `/api` behind a code entered once per device (`middleware.js`, `api/enter.js`), so the GPU quota is not spent by strangers; optionally `HF_SPACE_URL` if the Space is not `vfilimonov-wardrobe`.
+3. Deploy. Functions may run up to 300 s (the turntable and a cold GPU take long); Vercel limits request and response bodies to 4.5 MB, which the app's images stay under.
+
 ## Pipeline spike
 
 No API key required. Live Gemini calls are skipped and the script says so.
