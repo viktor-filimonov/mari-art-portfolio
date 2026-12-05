@@ -271,11 +271,17 @@ async def tryon_route(request: Request) -> Response:
     if person is None or not pieces:
         return JSONResponse({"error": "a person and at least one piece are required"}, status_code=400)
     started = time.time()
+    if os.environ.get("LOG_PREVIEWS"):
+        log_image("tryon-in-person", person, 0)
+        for at, (image, name) in enumerate(pieces):
+            log_image(f"tryon-in-{at}-{name.replace(' ', '_')}", image, 0)
     try:
         out = await run_in_threadpool(tryon, person, pieces, style_of(data.get("style")))
     except Exception as error:
         print("tryon failed:", repr(error)[:500], flush=True)
         return JSONResponse({"error": "the try-on step failed", "detail": str(error)[:300]}, status_code=502)
+    if os.environ.get("LOG_PREVIEWS"):
+        log_image("tryon-out", out, time.time() - started)
     buffer = io.BytesIO()
     out.save(buffer, "PNG")
     return Response(
@@ -482,9 +488,12 @@ def redraw_seed() -> None:
     for job in jobs:
         started = time.time()
         try:
-            source = Image.open(os.path.join(folder, job["source"]))
+            source = Image.open(os.path.join(folder if "/" not in job["source"] else HERE, job["source"]))
             source.load()
-            if job.get("turn"):
+            if job.get("pieces"):
+                pieces = [(Image.open(os.path.join(HERE, path)), name) for path, name in job["pieces"]]
+                out = tryon(source, pieces, job.get("style", "illustrated"))
+            elif job.get("turn"):
                 out = turnaround(source)
             elif job.get("figure"):
                 out = figure(source)
