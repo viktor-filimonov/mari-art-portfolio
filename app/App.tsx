@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon, type IconName } from "./src/icons";
 import { AddScreen } from "./src/screens/AddScreen";
 import { ScreenshotScreen } from "./src/screens/ScreenshotScreen";
+import { BoardScreen } from "./src/screens/BoardScreen";
 import { AvatarCreateScreen } from "./src/screens/AvatarCreateScreen";
 import { ClosetScreen } from "./src/screens/ClosetScreen";
 import { DayScreen } from "./src/screens/DayScreen";
@@ -39,7 +40,7 @@ export default function App() {
 function Shell() {
   const { screen, ready } = useStore();
   if (!ready) return <View style={styles.boot} />;
-  const showNav = screen === "closet" || screen === "outfit" || screen === "day" || screen === "tryon";
+  const showNav = screen === "closet" || screen === "outfit" || screen === "day" || screen === "tryon" || screen === "board";
   return (
     <View style={styles.shell}>
       <View style={styles.page}>
@@ -51,6 +52,7 @@ function Shell() {
         {screen === "day" ? <DayScreen /> : null}
         {screen === "avatar" ? <AvatarCreateScreen /> : null}
         {screen === "tryon" ? <TryOnScreen /> : null}
+        {screen === "board" ? <BoardScreen /> : null}
       </View>
       {showNav ? <TabBar current={screen} /> : null}
     </View>
@@ -61,6 +63,7 @@ function TabBar({ current }: { current: ScreenName }) {
   const { setScreen, avatar } = useStore();
   const tabs: { id: ScreenName; label: string; icon: IconName }[] = [
     { id: "closet", label: "Closet", icon: "hanger" },
+    { id: "board", label: "Canvas", icon: "board" },
     { id: avatar ? "tryon" : "avatar", label: "Try on", icon: "user" },
     { id: "outfit", label: "Looks", icon: "bookmark" },
     { id: "day", label: "Today", icon: "sun" },

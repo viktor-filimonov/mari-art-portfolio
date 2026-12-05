@@ -20,7 +20,17 @@ export type IconName =
   | "chevron"
   | "pen"
   | "turn"
-  | "trash";
+  | "trash"
+  | "board"
+  | "undo"
+  | "redo"
+  | "up"
+  | "down"
+  | "copy"
+  | "flip"
+  | "text"
+  | "download"
+  | "upload";
 
 /** Thin outline icons on a 24 px grid. */
 export function Icon({ name, size = 22, color = theme.ink }: { name: IconName; size?: number; color?: string }) {
@@ -36,6 +46,37 @@ export function Icon({ name, size = 22, color = theme.ink }: { name: IconName; s
       ) : null}
       {name === "pen" ? <Path d="M4.5 19.5l1-4.2L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.7 18.5zM14 7l3 3" {...line} /> : null}
       {name === "trash" ? <Path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l.9 12.1a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4L17.5 7M10 11v6M14 11v6" {...line} /> : null}
+      {name === "board" ? (
+        <>
+          <Rect x="3.5" y="4" width="17" height="16" rx="2.5" {...line} />
+          <Rect x="6.5" y="7" width="5" height="6.5" rx="1" {...line} />
+          <Path d="M14 7.5h3.5M14 11h3.5M6.5 16.5h11" {...line} />
+        </>
+      ) : null}
+      {name === "undo" ? <Path d="M9 7.5L5 11.5l4 4M5.5 11.5h8.5a4.5 4.5 0 0 1 0 9H11" {...line} /> : null}
+      {name === "redo" ? <Path d="M15 7.5l4 4-4 4M18.5 11.5H10a4.5 4.5 0 0 0 0 9h3" {...line} /> : null}
+      {name === "up" ? (
+        <>
+          <Rect x="7" y="9" width="10" height="10" rx="1.5" {...line} />
+          <Path d="M9 5h9.5a.5.5 0 0 1 .5.5V15" {...line} />
+        </>
+      ) : null}
+      {name === "down" ? (
+        <>
+          <Rect x="7" y="5" width="10" height="10" rx="1.5" {...line} />
+          <Path d="M5 9v9.5a.5.5 0 0 0 .5.5H15" {...line} />
+        </>
+      ) : null}
+      {name === "copy" ? (
+        <>
+          <Rect x="8.5" y="8.5" width="11" height="11" rx="2" {...line} />
+          <Path d="M15.5 5.5V5a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 5v8A1.5 1.5 0 0 0 6 14.5h.5" {...line} />
+        </>
+      ) : null}
+      {name === "flip" ? <Path d="M12 3.5v17M9 7L4 17h5zM15 7l5 10h-5z" {...line} /> : null}
+      {name === "text" ? <Path d="M5.5 6.5v-1h13v1M12 5.5v13M9.5 18.5h5" {...line} /> : null}
+      {name === "download" ? <Path d="M12 4.5v10.5M7.5 10.5L12 15l4.5-4.5M5 19.5h14" {...line} /> : null}
+      {name === "upload" ? <Path d="M12 15V4.5M7.5 9L12 4.5 16.5 9M5 19.5h14" {...line} /> : null}
       {name === "chevron" ? <Path d="M9.5 6l6 6-6 6" {...line} /> : null}
       {name === "close" ? <Path d="M6.5 6.5l11 11M17.5 6.5l-11 11" {...line} /> : null}
       {name === "plus" ? <Path d="M12 5v14M5 12h14" {...line} /> : null}

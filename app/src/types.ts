@@ -123,6 +123,7 @@ export type TryOnSlot = "top" | "bottom" | "shoes" | "bag" | "outer";
 
 export type ScreenName =
   | "closet"
+  | "board"
   | "add"
   | "screenshot"
   | "review"
